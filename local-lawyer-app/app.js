@@ -13,8 +13,31 @@ const statusText=document.querySelector('#api-status');
 const statusDot=document.querySelector('.top-status .status-dot');
 const settingsDialog=document.querySelector('#settings-dialog');
 const caseDialog=document.querySelector('#case-dialog');
+const historyDialog=document.querySelector('#history-dialog');
 
 function esc(value){return String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));}
+function richText(value){return esc(value).replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>').replace(/\[([^\]]+)\]\((https:\/\/[^\s)]+)\)/g,(_,label,url)=>`<a href="${url}" target="_blank" rel="noreferrer">${label}</a>`).replace(/\n/g,'<br>');}
+function sourceLinkLabel(value,kind){try{return new URL(value).hostname.toLowerCase().endsWith('law.go.kr')?`${kind} 원문 보기 ↗`:'관련 보도 보기 ↗';}catch{return '출처 열기 ↗';}}
+function renderResearchHistory(items){
+  const list=document.querySelector('#history-list');
+  document.querySelector('#history-count').textContent=`${items.length}건`;
+  if(!items.length){list.innerHTML='<div class="case-empty">저장된 질문·답변이 아직 없습니다. Codex에서 법률 리서치 답변을 받으면 이곳에 기록됩니다.</div>';return;}
+  list.innerHTML=items.map(item=>`<button type="button" class="history-card" data-history-id="${esc(item.id)}"><span class="history-date">${esc(new Date(item.createdAt).toLocaleString('ko-KR'))}</span><strong>${esc(item.question)}</strong><span class="history-preview">${esc(String(item.answer||'').replace(/\s+/g,' ').slice(0,190))}${String(item.answer||'').length>190?'…':''}</span><span class="history-card-meta">법령 ${item.statutes?.length||0} · 판례 ${item.cases?.length||0}<span>자세히 보기 →</span></span></button>`).join('');
+  list.querySelectorAll('[data-history-id]').forEach(button=>button.addEventListener('click',()=>openResearchRecord(items.find(item=>item.id===button.dataset.historyId))));
+}
+async function loadResearchHistory(){
+  const list=document.querySelector('#history-list');list.innerHTML='<div class="case-empty">기록을 불러오고 있습니다.</div>';
+  try{const response=await fetch('/api/research-history');const data=await response.json();if(!response.ok)throw new Error(data.error||'기록을 불러오지 못했습니다.');renderResearchHistory(data.items||[]);}
+  catch(error){list.innerHTML=`<div class="case-empty">${esc(error.message)}</div>`;}
+}
+function openResearchRecord(item){
+  if(!item)return;
+  document.querySelector('#history-dialog-title').textContent=String(item.question||'질문·답변').slice(0,100);
+  const laws=(item.statutes||[]).length?`<section class="history-source-group"><h3>근거 법령</h3>${item.statutes.map(law=>`<article class="history-source"><h4>${esc([law.name,law.article].filter(Boolean).join(' · ')||'법령')}</h4>${law.excerpt?`<blockquote>${richText(law.excerpt)}</blockquote>`:''}${law.sourceUrl?`<a href="${esc(law.sourceUrl)}" target="_blank" rel="noreferrer">${sourceLinkLabel(law.sourceUrl,'법령')}</a>`:''}</article>`).join('')}</section>`:'';
+  const precedents=(item.cases||[]).length?`<section class="history-source-group"><h3>관련 판례</h3>${item.cases.map(precedent=>`<article class="history-source"><h4>${esc(precedent.title||'판례')}</h4><div class="history-case-meta">${esc([precedent.court,precedent.number,precedent.date].filter(Boolean).join(' · '))}</div>${precedent.holding?`<p>${richText(precedent.holding)}</p>`:''}${precedent.sourceUrl?`<a href="${esc(precedent.sourceUrl)}" target="_blank" rel="noreferrer">${sourceLinkLabel(precedent.sourceUrl,'판례')}</a>`:''}</article>`).join('')}</section>`:'';
+  document.querySelector('#history-detail-body').innerHTML=`<div class="history-question"><span>질문</span><p>${richText(item.question)}</p><time>${esc(new Date(item.createdAt).toLocaleString('ko-KR'))}</time></div><section class="history-answer"><h3>설명</h3><div>${richText(item.answer)}</div></section>${laws}${precedents}`;
+  historyDialog.showModal();
+}
 function showToast(message){const toast=document.querySelector('#toast');toast.textContent=message;toast.classList.add('show');setTimeout(()=>toast.classList.remove('show'),3500);}
 function formatCaseText(value){
   return String(value??'')
@@ -237,6 +260,14 @@ async function setServer(action){
 }
 document.querySelector('#start-server').addEventListener('click',()=>setServer('start'));
 document.querySelector('#stop-server').addEventListener('click',()=>setServer('stop'));
+document.querySelectorAll('[data-main-view]').forEach(button=>button.addEventListener('click',()=>{
+  const history=button.dataset.mainView==='history';
+  document.querySelectorAll('[data-main-view]').forEach(tab=>tab.classList.toggle('selected',tab===button));
+  document.querySelector('#search-view').hidden=history;
+  document.querySelector('#history-view').hidden=!history;
+  if(history)loadResearchHistory();
+}));
+document.querySelector('#refresh-history').addEventListener('click',loadResearchHistory);
 window.addEventListener('pagehide',()=>{
   if(browserSessionHeartbeat)clearInterval(browserSessionHeartbeat);
   if(controllerHeartbeat)clearInterval(controllerHeartbeat);
@@ -248,6 +279,11 @@ window.addEventListener('pagehide',()=>{
     const body=new Blob([JSON.stringify({sessionId:controllerSessionId})],{type:'application/json'});
     if(!navigator.sendBeacon('/control/session/end',body))fetch('/control/session/end',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sessionId:controllerSessionId}),keepalive:true}).catch(()=>{});
   }
+});
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState!=='visible')return;
+  if(browserSessionId)fetch('/api/session/heartbeat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sessionId:browserSessionId})}).catch(()=>{});
+  if(controllerSessionId)fetch('/control/session/heartbeat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sessionId:controllerSessionId})}).catch(()=>{});
 });
 async function boot(){
   await registerControllerSession();

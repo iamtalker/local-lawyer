@@ -104,8 +104,11 @@ const server=http.createServer(async(req,res)=>{
   }
   if(url.pathname==='/control/session/heartbeat' && req.method==='POST') {
     let body=''; for await(const chunk of req) body+=chunk;
-    try { const id=JSON.parse(body).sessionId; if(sessions.has(id)) sessions.set(id,Date.now()); } catch {}
-    clearTimeout(shutdownTimer); shutdownTimer=null; return send(res,200,{ok:true});
+    try {
+      const id=JSON.parse(body).sessionId;
+      if(id) { sessions.set(id,Date.now()); clearTimeout(shutdownTimer); shutdownTimer=null; }
+    } catch {}
+    return send(res,200,{ok:true});
   }
   if(url.pathname==='/control/session/end' && req.method==='POST') {
     let body=''; for await(const chunk of req) body+=chunk;
@@ -134,13 +137,6 @@ const server=http.createServer(async(req,res)=>{
   if(!file.startsWith(root+path.sep)) return send(res,403,{error:'접근할 수 없습니다.'});
   fs.readFile(file,(error,content)=>error?send(res,404,{error:'파일을 찾을 수 없습니다.'}):send(res,200,content,mimeTypes[path.extname(file)]||'application/octet-stream'));
 });
-
-const sweep=setInterval(()=>{
-  const now=Date.now();
-  for(const [id,lastSeen] of sessions) if(now-lastSeen>35000) sessions.delete(id);
-  if(hasOpenedPage && !sessions.size) stopControllerWhenUnused();
-},10000);
-sweep.unref();
 
 function openBrowser() {
   if(process.argv.includes('--no-browser')) return;

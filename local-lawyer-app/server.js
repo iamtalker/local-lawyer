@@ -17,6 +17,7 @@ const port = Number(process.env.PORT || 4173);
 let oc = process.env.MOLEG_OC || '';
 const dataDir = path.join(root, 'data');
 const casesDir = path.join(dataDir, 'cases');
+const researchHistoryDir = path.join(dataDir, 'research-history');
 const legacyViewedDir = path.join(dataDir, 'viewed');
 const invalidDir = path.join(dataDir, 'quarantine', 'invalid-case-responses');
 const caseCategories = ['민사','형사','행정','특허','가사','선거','헌법재판','헌법','기타'];
@@ -249,11 +250,16 @@ function localOrigin(req) {
   try { const url=new URL(origin); return ['localhost','127.0.0.1'].includes(url.hostname) && Number(url.port)===port; }
   catch { return false; }
 }
+function localClient(req) {
+  const address=req.socket.remoteAddress||'';
+  return ['127.0.0.1','::1','::ffff:127.0.0.1'].includes(address);
+}
+function httpsUrl(value) {
+  try { const url=new URL(String(value||'')); return url.protocol==='https:'?url.href:''; } catch { return ''; }
+}
 function stopServerWhenUnused(delay=8000) {
   if(!browserSessionUsed||browserSessions.size||browserShutdownTimer) return;
   browserShutdownTimer=setTimeout(()=>{
-    const now=Date.now();
-    for(const [id,lastSeen] of browserSessions) if(now-lastSeen>35000) browserSessions.delete(id);
     if(browserSessions.size) return;
     console.log('No browser tabs remain; stopping the local server.');
     server.close(()=>process.exit(0));
@@ -262,12 +268,6 @@ function stopServerWhenUnused(delay=8000) {
   },delay);
   browserShutdownTimer.unref();
 }
-const browserSessionSweep=setInterval(()=>{
-  const now=Date.now();
-  for(const [id,lastSeen] of browserSessions) if(now-lastSeen>35000) browserSessions.delete(id);
-  if(browserSessionUsed&&!browserSessions.size) stopServerWhenUnused(8000);
-},10000);
-browserSessionSweep.unref();
 async function saveCredential(candidate) {
   let current=''; try { current=fs.readFileSync(envPath,'utf8'); } catch {}
   const line=`MOLEG_OC=${candidate}`;
@@ -336,13 +336,43 @@ async function handleApi(req,res,url) {
   if(url.pathname==='/api/session/heartbeat' && req.method==='POST') {
     if(!localOrigin(req)) return send(res,403,{error:'로컬 사이트에서만 서버 사용 세션을 갱신할 수 있습니다.'});
     let body;try{body=await readBody(req);}catch(error){return send(res,400,{error:error.message});}
-    if(!browserSessions.has(String(body.sessionId||''))) return send(res,404,{error:'브라우저 세션을 찾을 수 없습니다.'});
-    browserSessions.set(body.sessionId,Date.now());clearTimeout(browserShutdownTimer);return send(res,200,{ok:true});
+    const id=String(body.sessionId||'');
+    if(!id) return send(res,400,{error:'브라우저 세션을 확인해 주세요.'});
+    // Accepting a heartbeat for an existing page also covers retries after a
+    // brief browser suspension without treating inactivity as a closed tab.
+    browserSessions.set(id,Date.now());browserSessionUsed=true;clearTimeout(browserShutdownTimer);browserShutdownTimer=null;return send(res,200,{ok:true});
   }
   if(url.pathname==='/api/session/end' && req.method==='POST') {
     if(!localOrigin(req)) return send(res,403,{error:'로컬 사이트에서만 서버 사용 세션을 종료할 수 있습니다.'});
     let body;try{body=await readBody(req);}catch(error){return send(res,400,{error:error.message});}
     browserSessions.delete(String(body.sessionId||''));stopServerWhenUnused();return send(res,200,{ok:true});
+  }
+  if(url.pathname==='/api/research-history' && req.method==='GET') {
+    let items=[];
+    try {
+      items=fs.readdirSync(researchHistoryDir).filter(name=>name.endsWith('.json')).map(name=>{
+        try { return JSON.parse(fs.readFileSync(path.join(researchHistoryDir,name),'utf8')); } catch { return null; }
+      }).filter(Boolean).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,500);
+    } catch {}
+    return send(res,200,{items,total:items.length});
+  }
+  const historyMatch=url.pathname.match(/^\/api\/research-history\/([a-f0-9-]{36})$/i);
+  if(historyMatch && req.method==='GET') {
+    try { return send(res,200,JSON.parse(fs.readFileSync(path.join(researchHistoryDir,`${historyMatch[1]}.json`),'utf8'))); }
+    catch { return send(res,404,{error:'리서치 기록을 찾을 수 없습니다.'}); }
+  }
+  if(url.pathname==='/api/research-history' && req.method==='POST') {
+    if(!localClient(req)) return send(res,403,{error:'이 컴퓨터에서만 리서치 기록을 저장할 수 있습니다.'});
+    let body;try { body=await readBody(req,96*1024); } catch(error) { return send(res,400,{error:error.message||'기록 형식을 확인해 주세요.'}); }
+    const question=String(body.question||'').trim(),answer=String(body.answer||'').trim();
+    if(!question||!answer||question.length>10000||answer.length>30000) return send(res,400,{error:'질문과 답변을 확인해 주세요. 질문은 10,000자, 답변은 30,000자까지 저장할 수 있습니다.'});
+    const statutes=Array.isArray(body.statutes)?body.statutes.slice(0,20).map(item=>({name:String(item.name||'').slice(0,200),article:String(item.article||'').slice(0,120),excerpt:String(item.excerpt||'').slice(0,8000),sourceUrl:httpsUrl(item.sourceUrl)})):[];
+    const precedents=Array.isArray(body.cases)?body.cases.slice(0,30).map(item=>({title:String(item.title||'').slice(0,300),court:String(item.court||'').slice(0,120),number:String(item.number||'').slice(0,120),date:String(item.date||'').slice(0,40),holding:String(item.holding||'').slice(0,3000),sourceUrl:httpsUrl(item.sourceUrl)})):[];
+    const id=require('node:crypto').randomUUID();
+    const record={id,createdAt:new Date().toISOString(),question,answer,statutes,cases:precedents};
+    try { fs.mkdirSync(researchHistoryDir,{recursive:true});fs.writeFileSync(path.join(researchHistoryDir,`${id}.json`),JSON.stringify(record,null,2),'utf8'); }
+    catch { return send(res,500,{error:'리서치 기록을 로컬에 저장하지 못했습니다.'}); }
+    return send(res,201,record);
   }
   if(url.pathname==='/api/status' && req.method==='GET') return send(res,200,{configured:Boolean(oc),source:'법제처 판례·현행법령 Open API'});
   if(url.pathname==='/api/settings' && req.method==='POST') {
