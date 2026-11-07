@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#f6f7f4" />
+  <title>로컬 변호사 — 판례 검색</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&family=Noto+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="로컬 변호사 판례 검색"><span class="brand-mark">L<span>.</span></span><span>로컬 변호사</span></a>
+      <div class="header-actions"><div class="top-status"><span class="status-dot"></span><span id="api-status">연결 상태 확인 중</span></div><button class="settings-button" id="open-settings" type="button">API 설정</button></div>
+    </header>
+
+    <main class="main-content">
+      <section class="intro">
+        <div class="eyebrow"><span></span>LEGAL CASE SEARCH</div>
+        <h1>공개 판례 검색</h1>
+        <p>법제처 국가법령정보 Open API의 판례를 최신순으로 조회합니다.</p>
+      </section>
+
+      <section class="search-area" aria-label="판례 검색">
+        <form class="search-panel" id="search-form">
+          <label class="sr-only" for="search-query">판례 검색어</label>
+          <span class="search-icon" aria-hidden="true">⌕</span>
+          <input id="search-query" type="search" placeholder="판례명, 쟁점 또는 사건번호" autocomplete="off" aria-label="판례 검색어" />
+          <label class="sr-only" for="search-scope">검색 범위</label>
+          <select id="search-scope" aria-label="검색 범위"><option value="2">본문</option><option value="1">판례 제목</option></select>
+          <button class="search-button" type="submit">검색 <span>→</span></button>
+        </form>
+        <div class="search-tools"><button class="advanced-toggle" id="advanced-toggle" type="button" aria-expanded="false" aria-controls="advanced-panel">고급검색 <span>⌄</span></button><p>논리 검색: AND / &nbsp; OR / | &nbsp; NOT / ! &nbsp;·&nbsp; 괄호 지원</p></div>
+        <div class="advanced-panel" id="advanced-panel" hidden>
+          <div class="advanced-grid">
+            <label>자료종류<select id="resource-kind"><option value="cases">판례</option><option value="laws">법령</option></select></label>
+            <label id="case-type-label">사건종류<select id="case-type"><option value="">전체 사건종류</option><option>민사</option><option>형사</option><option>행정</option><option>특허</option><option>가사</option><option>선거</option><option>헌법재판</option></select></label>
+            <label id="law-query-label" hidden>법령 검색어<input id="law-query" type="search" placeholder="예: 주택임대차보호법" autocomplete="off" /></label>
+            <label id="law-type-label" hidden>법령종류<select id="law-type"><option value="">전체 법령종류</option><option>법률</option><option>대통령령</option><option>총리령</option><option>부령</option><option>기타</option></select></label>
+            <div id="case-logic-options" class="advanced-logic-options">
+              <label>모두 포함 (AND)<input id="advanced-all" type="text" placeholder="쉼표로 단어 구분" /></label>
+              <label>하나 이상 포함 (OR)<input id="advanced-any" type="text" placeholder="쉼표로 단어 구분" /></label>
+              <label>제외 (NOT)<input id="advanced-exclude" type="text" placeholder="쉼표로 단어 구분" /></label>
+              <label id="decision-date-label">선고 기간<div class="date-range"><div class="date-field"><input id="from-date" type="text" inputmode="numeric" maxlength="10" placeholder="YYYY-MM-DD" aria-label="시작일 (연-월-일)" /><input class="date-picker" type="date" aria-label="시작일 달력에서 선택" title="달력에서 시작일 선택" data-date-for="from-date" /></div><span>~</span><div class="date-field"><input id="to-date" type="text" inputmode="numeric" maxlength="10" placeholder="YYYY-MM-DD" aria-label="종료일 (연-월-일)" /><input class="date-picker" type="date" aria-label="종료일 달력에서 선택" title="달력에서 종료일 선택" data-date-for="to-date" /></div></div></label>
+            </div>
+          </div>
+          <div class="advanced-note" id="advanced-note">논리 조건은 검색어마다 API에서 최대 100건까지 조회해 조합합니다. 기간을 지정하면 선고일 기준으로 검색합니다.</div>
+        </div>
+      </section>
+
+      <section class="results-section" aria-live="polite">
+        <div class="results-heading"><div><div class="section-label">RESULTS</div><h2 id="results-title">최신 판례</h2></div><div id="results-count" class="results-count"></div></div>
+        <div class="filter-row" id="filter-row" role="group" aria-label="검색 결과 사건 유형"></div>
+        <div id="case-list" class="case-list"></div>
+        <button id="load-more" class="load-more" type="button" hidden>다음 100건 <span>↓</span></button>
+      </section>
+
+      <footer class="page-footer">
+        <p>자료 출처: <a href="https://open.law.go.kr/LSO/openState/orgList.do" target="_blank" rel="noreferrer">법제처 국가법령정보센터 Open API ↗</a></p>
+        <p>열람한 판례와 현행법령 원문은 종류별 프로젝트 내부 data 폴더에 저장됩니다. 공개 판례는 전체 사건 기록을 의미하지 않습니다.</p>
+      </footer>
+    </main>
+  </div>
+
+  <dialog class="app-dialog" id="settings-dialog" aria-labelledby="settings-title">
+    <form method="dialog" class="dialog-top"><div><div class="section-label">LOCAL API SETUP</div><h2 id="settings-title">법제처 API 설정</h2></div><button class="dialog-close" aria-label="닫기">×</button></form>
+    <div class="dialog-body"><p>법제처에서 발급한 OC 인증값을 입력하세요. 이 컴퓨터의 `.env` 파일에 저장되며 법제처 API 연결 확인 후 적용됩니다.</p><label class="field-label" for="oc-value">OC 인증값</label><div class="secret-input"><input id="oc-value" type="password" autocomplete="off" placeholder="OC 인증값 입력" /><button id="toggle-oc" type="button">표시</button></div><div class="dialog-feedback" id="settings-feedback" aria-live="polite"></div><button id="save-settings" class="primary-button" type="button">연결 확인 후 저장</button></div>
+  </dialog>
+
+  <dialog class="app-dialog detail-dialog" id="case-dialog" aria-labelledby="detail-title">
+    <form method="dialog" class="dialog-top"><div><div class="section-label">CASE DOCUMENT</div><h2 id="detail-title">판례 본문</h2></div><button class="dialog-close" aria-label="닫기">×</button></form>
+    <div class="dialog-body" id="detail-body"><p>판례 원문을 불러옵니다.</p></div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status"></div>
+  <script src="app.js"></script>
+</body>
+</html>
