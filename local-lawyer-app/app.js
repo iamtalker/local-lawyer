@@ -13,6 +13,7 @@ let historySearchSequence=0;
 let historyTotal=0;
 let historyLoadSequence=0;
 let historySearchTimer=null;
+let searchSequence=0;
 const caseList=document.querySelector('#case-list');
 const statusText=document.querySelector('#api-status');
 const statusDot=document.querySelector('.top-status .status-dot');
@@ -138,6 +139,7 @@ document.querySelectorAll('.date-picker').forEach(picker=>{
   textField.addEventListener('focus',()=>{if(validDateInput(textField.value))picker.value=textField.value;});
 });
 async function search(query=activeQuery,options=activeOptions,requestedPage=1,append=false){
+  const sequence=++searchSequence;
   searchRelatedHistory(query,options);
   if(!apiConfigured){renderCases('API 설정에서 법제처 OC 인증값을 저장하면 최신 판례를 불러옵니다.');return;}
   loading=true;hasMore=false;renderCases();
@@ -150,10 +152,11 @@ async function search(query=activeQuery,options=activeOptions,requestedPage=1,ap
   try{
     const response=await fetch(`/api/${activeCollection}?${params.toString()}`);
     const payload=await response.json();
+    if(sequence!==searchSequence)return false;
     if(!response.ok)throw new Error(payload.error||'판례 검색 요청에 실패했습니다.');
     cases=append?[...cases,...(payload.items||[])]:payload.items||[];
     page=payload.page||requestedPage;hasMore=Boolean(payload.hasMore);total=payload.total||null;loading=false;renderCases();return true;
-  }catch(error){loading=false;if(!append)cases=[];hasMore=false;renderCases(error.message);return false;}
+  }catch(error){if(sequence!==searchSequence)return false;loading=false;if(!append)cases=[];hasMore=false;renderCases(error.message);return false;}
 }
 document.querySelector('#search-form').addEventListener('submit',event=>{
   event.preventDefault();

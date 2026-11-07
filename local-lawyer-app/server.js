@@ -230,6 +230,28 @@ function validDate(value) {
   return !Number.isNaN(date.valueOf()) && date.toISOString().slice(0,10)===value;
 }
 function compactDate(value) { return value.replaceAll('-',''); }
+function requestedDisplay(url) {
+  const value=Number(url.searchParams.get('limit')||100);
+  return Number.isFinite(value)?Math.max(1,Math.min(100,Math.floor(value))):100;
+}
+const caseSectionNames={order:'주문',holding:'판시사항',summary:'판결요지',facts:'범죄사실',sentencing:'양형의 이유',reasoning:'이유',law:'법령의 적용'};
+function selectCaseSections(content,requested) {
+  const text=String(content||'').replace(/<br\s*\/?>/gi,'\n').replace(/<\/p\s*>/gi,'\n').replace(/<[^>]*>/g,'');
+  const plainTitles=Object.values(caseSectionNames).join('|');
+  const heading=new RegExp(`【([^】]{1,60})】|(?:^|\\n)\\s*(${plainTitles.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')})\\s*(?=\\n|$)`,'g');
+  const canonical=title=>title.replace(/\([^)]*\)/g,'').replace(/\s+/g,'');
+  const aliasByTitle=new Map(Object.entries(caseSectionNames).map(([key,title])=>[canonical(title),title]));
+  const matches=[...text.matchAll(heading)].map(match=>({title:match[1]||match[2],start:match.index,end:match.index+match[0].length}));
+  const sections=matches.map((match,index)=>({name:aliasByTitle.get(canonical(match.title))||match.title.trim(),key:canonical(match.title),text:text.slice(match.end,index+1<matches.length?matches[index+1].start:text.length).trim()}));
+  const selected=sections.filter(section=>requested.some(key=>canonical(caseSectionNames[key])===section.key||canonical(caseSectionNames[key])===canonical(section.name)));
+  return {content:selected.map(section=>`【${section.name}】\n${section.text}`).join('\n\n'),availableSections:[...new Set(sections.map(section=>section.name))],returnedSections:[...new Set(selected.map(section=>section.name))]};
+}
+function caseDetailResponse(record,url,metadata={}) {
+  const requested=(url.searchParams.get('sections')||'').split(',').map(value=>value.trim().toLowerCase()).filter(Boolean);
+  if(!requested.length)return {...record,...metadata};
+  const selected=selectCaseSections(record.content,requested);
+  return {...record,...metadata,content:selected.content,contentMode:'selected-sections',returnedSections:selected.returnedSections,availableSections:selected.availableSections};
+}
 async function requestLawApi(credential, {query='',page=1,from='',to='',detailId='',display=100,scope=2,target='prec'}) {
   const detail=Boolean(detailId);
   const params = detail
@@ -379,7 +401,7 @@ function buildAdvancedExpression(url) {
   if(excluded.length) parts.push(excluded.map(term=>`NOT ${quote(term)}`).join(' AND '));
   return parts.join(' AND ');
 }
-async function searchBoolean(expression, from, to, scope) {
+async function searchBoolean(expression, from, to, scope, display=100) {
   const {rpn,terms}=parseExpression(expression);
   const ast=astFromRpn(rpn);
   if(hasNegationInsideOr(ast))throw new Error('NOT 제외어는 AND 조건으로 사용해 주세요. OR 조건 안에서는 제외할 수 없습니다.');
@@ -404,7 +426,7 @@ async function searchBoolean(expression, from, to, scope) {
     }
   }
   matching.sort((a,b)=>String(b.date).localeCompare(String(a.date)));
-  return {items:matching,total:null,page:1,pageSize:100,hasMore:false,query:expression,logicSearch:true};
+  return {items:matching.slice(0,display),total:matching.length>display?null:matching.length,page:1,pageSize:display,hasMore:false,truncated:matching.length>display,query:expression,logicSearch:true};
 }
 async function handleApi(req,res,url) {
   if(url.pathname==='/api/control/shutdown' && req.method==='POST') {
@@ -439,7 +461,9 @@ async function handleApi(req,res,url) {
   if(url.pathname==='/api/research-history' && req.method==='GET') {
     try {
       const records=await loadResearchHistory(),matches=records.filter(record=>matchesHistory(record,url));
-      const items=matches.slice(0,500).map(historySummary);
+      const requestedLimit=Number(url.searchParams.get('limit')||500);
+      const limit=Number.isFinite(requestedLimit)?Math.max(1,Math.min(500,Math.floor(requestedLimit))):500;
+      const items=matches.slice(0,limit).map(historySummary);
       return send(res,200,{items,total:matches.length});
     } catch { return send(res,500,{error:'리서치 기록을 읽지 못했습니다.'}); }
   }
@@ -502,11 +526,12 @@ async function handleApi(req,res,url) {
     const lawType=(url.searchParams.get('lawType')||'').trim();
     if(!['1','2'].includes(scope)) return send(res,400,{error:'검색 범위를 확인해 주세요.'});
     const page=Math.max(1,Math.min(1000,Number(url.searchParams.get('page')||1)));
+    const display=requestedDisplay(url);
     try {
-      const data=await requestLawApi(oc,{query,page,scope:Number(scope),target:'eflaw'});
+      const data=await requestLawApi(oc,{query,page,scope:Number(scope),target:'eflaw',display});
       const rows=findRows(data,['law','Law','법령','lawList','LawList','eflaw','Eflaw']).map(normalizeLaw).filter(row=>row.id&&(!lawType||(lawType==='기타'? !['법률','대통령령','총리령','부령'].some(label=>row.lawType.includes(label)):row.lawType.includes(lawType))));
       const count=Number(findValue(data,['totalCnt','총건수','totalCount'])||0);
-      return send(res,200,{items:rows,total:count||null,page,pageSize:100,hasMore:count?page*100<count:rows.length===100,query,collection:'current-laws',source:'법제처 국가법령정보센터 현행법령 Open API'});
+      return send(res,200,{items:rows,total:count||null,page,pageSize:display,hasMore:count?page*display<count:rows.length===display,query,collection:'current-laws',source:'법제처 국가법령정보센터 현행법령 Open API'});
     } catch(error) {
       const reason=error.name==='TimeoutError'?'법제처 법령 API 응답 시간이 초과되었습니다.':'법제처 법령 API 응답을 읽지 못했습니다. 현행법령 API 신청 상태를 확인해 주세요.';
       return send(res,502,{error:reason});
@@ -551,16 +576,17 @@ async function handleApi(req,res,url) {
     if(query&&advanced)query=`(${query}) AND (${advanced})`;
     else if(!query)query=advanced;
     const page=Math.max(1,Math.min(1000,Number(url.searchParams.get('page')||1)));
+    const display=requestedDisplay(url);
     if(query && /\b(?:AND|OR|NOT)\b|[&|!()]/.test(query)) {
       if(page>1) return send(res,400,{error:'AND/OR/NOT 검색은 최대 100건씩 검색어 후보를 조합합니다. 날짜 범위를 좁혀 주세요.'});
-      try { const result=await searchBoolean(query,from,to,Number(scope)); if(caseType)result.items=result.items.filter(row=>row.type===caseType); return send(res,200,{...result,source:'법제처 국가법령정보센터 Open API'}); }
+      try { const result=await searchBoolean(query,from,to,Number(scope),display); if(caseType)result.items=result.items.filter(row=>row.type===caseType); return send(res,200,{...result,source:'법제처 국가법령정보센터 Open API'}); }
       catch(error) { return send(res,400,{error:error.message||'논리 검색식을 확인해 주세요.'}); }
     }
     try {
-      const data=await requestLawApi(oc,{query,page,from,to,scope:Number(scope)});
+      const data=await requestLawApi(oc,{query,page,from,to,scope:Number(scope),display});
       const rows=findRows(data).map(normalize).filter(row=>row.id&&(!caseType||row.type===caseType));
       const count=Number(findValue(data,['totalCnt','총건수','totalCount'])||0);
-      return send(res,200,{items:rows,total:count||null,page,pageSize:100,hasMore:count?page*100<count:rows.length===100,query,source:'법제처 국가법령정보센터 Open API'});
+      return send(res,200,{items:rows,total:count||null,page,pageSize:display,hasMore:count?page*display<count:rows.length===display,query,source:'법제처 국가법령정보센터 Open API'});
     } catch(error) {
       const reason=error.name==='TimeoutError'?'법제처 API 응답 시간이 초과되었습니다.':'법제처 API 응답을 읽지 못했습니다. 인증값과 이용 신청 상태를 확인해 주세요.';
       return send(res,502,{error:reason});
@@ -570,15 +596,17 @@ async function handleApi(req,res,url) {
   if(detailMatch && req.method==='GET') {
     if(!oc) return send(res,503,{error:'API 설정에 인증값이 필요합니다.'});
     const id=detailMatch[1];
+    const requestedSections=(url.searchParams.get('sections')||'').split(',').map(value=>value.trim().toLowerCase()).filter(Boolean);
+    if(requestedSections.some(section=>!Object.hasOwn(caseSectionNames,section)))return send(res,400,{error:`sections는 ${Object.keys(caseSectionNames).join(', ')} 중에서 지정해 주세요.`});
     const savedPaths=caseCategories.map(category=>path.join(casesDir,category,`${id}.json`));
     const legacyPath=path.join(legacyViewedDir,`${id}.json`);
     for(const cachedPath of savedPaths) try {
       const cached=JSON.parse(fs.readFileSync(cachedPath,'utf8'));
-      if(hasCaseData(cached.record)) return send(res,200,{...cached.record,savedAt:cached.savedAt,cached:true,storageCategory:cached.classification?.category||caseCategory(cached.record)});
+      if(hasCaseData(cached.record)) return send(res,200,caseDetailResponse(cached.record,url,{savedAt:cached.savedAt,cached:true,storageCategory:cached.classification?.category||caseCategory(cached.record)}));
     } catch {}
     try {
       const cached=JSON.parse(fs.readFileSync(legacyPath,'utf8'));
-      if(hasCaseData(cached.record)) return send(res,200,{...cached.record,savedAt:cached.savedAt,cached:true,storageCategory:caseCategory(cached.record)});
+      if(hasCaseData(cached.record)) return send(res,200,caseDetailResponse(cached.record,url,{savedAt:cached.savedAt,cached:true,storageCategory:caseCategory(cached.record)}));
     } catch {}
     try {
       const raw=await requestLawApi(oc,{detailId:id});
@@ -589,7 +617,7 @@ async function handleApi(req,res,url) {
       const destination=casePath(id,record);
       fs.mkdirSync(path.dirname(destination),{recursive:true});
       fs.writeFileSync(destination,JSON.stringify(saved,null,2),'utf8');
-      return send(res,200,{...record,savedAt:saved.savedAt,storageCategory:saved.classification.category});
+      return send(res,200,caseDetailResponse(record,url,{savedAt:saved.savedAt,storageCategory:saved.classification.category}));
     } catch(error) { return send(res,502,{error:'판례 본문을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.'}); }
   }
   return send(res,404,{error:'API 경로를 찾을 수 없습니다.'});
