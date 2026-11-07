@@ -318,6 +318,16 @@ async function searchBoolean(expression, from, to, scope) {
   return {items:matching,total:null,page:1,pageSize:100,hasMore:false,query:expression,logicSearch:true};
 }
 async function handleApi(req,res,url) {
+  if(url.pathname==='/api/control/shutdown' && req.method==='POST') {
+    if(!localOrigin(req)) return send(res,403,{error:'로컬 관리 페이지에서만 서버를 종료할 수 있습니다.'});
+    send(res,200,{ok:true});
+    setTimeout(()=>{
+      server.close(()=>process.exit(0));
+      server.closeAllConnections?.();
+      setTimeout(()=>process.exit(0),1500).unref();
+    },100).unref();
+    return;
+  }
   if(url.pathname==='/api/session/start' && req.method==='POST') {
     if(!localOrigin(req)) return send(res,403,{error:'로컬 사이트에서만 서버 사용 세션을 열 수 있습니다.'});
     const id=require('node:crypto').randomUUID();browserSessions.set(id,Date.now());browserSessionUsed=true;clearTimeout(browserShutdownTimer);
@@ -452,8 +462,14 @@ async function handleApi(req,res,url) {
 const server=http.createServer(async(req,res)=>{
   const url=new URL(req.url,'http://localhost');
   if(url.pathname.startsWith('/api/')) return handleApi(req,res,url);
+  if(url.pathname==='/') {
+    return fs.readFile(path.join(root,'local lawyer.html'),(error,content)=>{
+      if(error) return send(res,404,{error:'파일을 찾을 수 없습니다.'});
+      send(res,200,content,mimeTypes['.html']);
+    });
+  }
   let requested;
-  try { requested=decodeURIComponent(url.pathname==='/'?'/index.html':url.pathname); }
+  try { requested=decodeURIComponent(url.pathname); }
   catch { return send(res,400,{error:'잘못된 경로입니다.'}); }
   if(requested.split('/').some(part=>part.startsWith('.')) || requested.startsWith('/data/') || requested==='/data') return send(res,404,{error:'파일을 찾을 수 없습니다.'});
   const file=path.resolve(root,`.${requested}`);

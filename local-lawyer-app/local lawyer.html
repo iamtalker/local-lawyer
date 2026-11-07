@@ -24,6 +24,11 @@
         <p>법제처 국가법령정보 Open API의 판례를 최신순으로 조회합니다.</p>
       </section>
 
+      <section class="server-manager" aria-label="검색 서버 관리">
+        <div class="server-manager-copy"><div class="server-manager-label"><span class="server-state-dot off" id="server-state-dot"></span> 검색 서버 상태</div><strong id="server-state">상태 확인 중</strong><p id="controller-state" aria-live="polite">관리 서버에 연결하는 중</p></div>
+        <div class="server-toggle-actions"><button class="server-toggle start" id="start-server" type="button">서버 켜기</button><button class="server-toggle stop" id="stop-server" type="button">서버 종료</button></div>
+      </section>
+
       <section class="search-area" aria-label="판례 검색">
         <form class="search-panel" id="search-form">
           <label class="sr-only" for="search-query">판례 검색어</label>

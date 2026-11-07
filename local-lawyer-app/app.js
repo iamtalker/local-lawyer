@@ -15,6 +15,7 @@ const settingsDialog=document.querySelector('#settings-dialog');
 const caseDialog=document.querySelector('#case-dialog');
 
 function esc(value){return String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));}
+function showToast(message){const toast=document.querySelector('#toast');toast.textContent=message;toast.classList.add('show');setTimeout(()=>toast.classList.remove('show'),3500);}
 function formatCaseText(value){
   return String(value??'')
     .replace(/&nbsp;/gi,' ').replace(/&amp;/gi,'&').replace(/&lt;/gi,'<').replace(/&gt;/gi,'>').replace(/&quot;/gi,'"').replace(/&#39;|&apos;/gi,"'")
@@ -159,9 +160,10 @@ async function initialize(){
     const connected=await search('',{},1,false);
     if(connected){statusText.textContent='법제처 API 연결됨';statusDot.className='status-dot good';}
     else{statusText.textContent='API 응답 확인 필요';statusDot.className='status-dot bad';}
-  }catch{statusText.textContent='로컬 서버 연결 필요';statusDot.className='status-dot bad';renderCases('로컬 서버를 실행한 뒤 페이지를 새로고침해 주세요.');}
+  }catch{statusText.textContent='검색 서버 연결 필요';statusDot.className='status-dot bad';renderCases('검색 서버를 켜면 법제처 자료를 조회할 수 있습니다.');}
 }
 async function registerBrowserSession(){
+  if(browserSessionId)return;
   try{
     const response=await fetch('/api/session/start',{method:'POST'});
     if(!response.ok)return;
@@ -171,11 +173,100 @@ async function registerBrowserSession(){
 }
 let browserSessionId='';
 let browserSessionHeartbeat=null;
+let controllerSessionId='';
+let controllerHeartbeat=null;
+let serviceRunning=false;
+let controlBusy=false;
+async function registerControllerSession(){
+  try{
+    const response=await fetch('/control/session/start',{method:'POST'});
+    if(!response.ok)return;
+    controllerSessionId=(await response.json()).sessionId;
+    controllerHeartbeat=setInterval(()=>fetch('/control/session/heartbeat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sessionId:controllerSessionId})}).catch(()=>{}),12000);
+  }catch{}
+}
+function paintServerState(running){
+  serviceRunning=running;
+  const label=document.querySelector('#server-state');
+  const dot=document.querySelector('#server-state-dot');
+  label.textContent=running?'검색 서버 켜짐':'검색 서버 꺼짐';
+  dot.className=`server-state-dot ${running?'on':'off'}`;
+  document.querySelector('#start-server').disabled=controlBusy||running;
+  document.querySelector('#stop-server').disabled=controlBusy||!running;
+}
+async function refreshServerState(){
+  try{
+    const response=await fetch('/control/status');
+    if(!response.ok)throw new Error();
+    const state=await response.json();
+    paintServerState(Boolean(state.running));
+    document.querySelector('#controller-state').textContent=state.error||'관리 페이지 연결됨';
+    return serviceRunning;
+  }catch{
+    const localFile=location.protocol==='file:';
+    document.querySelector('#server-state').textContent=localFile?'실행 파일로 열어주세요':'관리 서버 연결 안 됨';
+    document.querySelector('#controller-state').textContent=localFile?'local-lawyer-app 폴더의 local-lawyer.exe를 실행하면 관리 페이지가 열립니다.':'관리 서버가 실행 중인지 확인해 주세요.';
+    document.querySelector('#start-server').disabled=true;
+    document.querySelector('#stop-server').disabled=true;
+    return false;
+  }
+}
+async function setServer(action){
+  if(controlBusy)return;
+  controlBusy=true;
+  const startButton=document.querySelector('#start-server');
+  const stopButton=document.querySelector('#stop-server');
+  startButton.disabled=true;stopButton.disabled=true;
+  if(action==='start')startButton.textContent='시작 중…';else stopButton.textContent='종료 중…';
+  try{
+    const response=await fetch(`/control/${action}`,{method:'POST'});
+    const result=await response.json();
+    if(!response.ok)throw new Error(result.error||'서버 상태를 바꾸지 못했습니다.');
+    paintServerState(Boolean(result.running));
+    if(result.running){
+      await registerBrowserSession();
+      await initialize();
+    }else{
+      if(browserSessionHeartbeat)clearInterval(browserSessionHeartbeat);
+      browserSessionHeartbeat=null;browserSessionId='';apiConfigured=false;
+      statusText.textContent='검색 서버 꺼짐';statusDot.className='status-dot bad';
+      cases=[];total=null;hasMore=false;renderCases('검색 서버를 켜면 법제처 자료를 조회할 수 있습니다.');
+    }
+  }catch(error){showToast(error.message);await refreshServerState();}
+  finally{controlBusy=false;startButton.textContent='서버 켜기';stopButton.textContent='서버 종료';paintServerState(serviceRunning);}
+}
+document.querySelector('#start-server').addEventListener('click',()=>setServer('start'));
+document.querySelector('#stop-server').addEventListener('click',()=>setServer('stop'));
 window.addEventListener('pagehide',()=>{
   if(browserSessionHeartbeat)clearInterval(browserSessionHeartbeat);
-  if(!browserSessionId)return;
-  const body=new Blob([JSON.stringify({sessionId:browserSessionId})],{type:'application/json'});
-  if(!navigator.sendBeacon('/api/session/end',body))fetch('/api/session/end',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sessionId:browserSessionId}),keepalive:true}).catch(()=>{});
+  if(controllerHeartbeat)clearInterval(controllerHeartbeat);
+  if(browserSessionId){
+    const body=new Blob([JSON.stringify({sessionId:browserSessionId})],{type:'application/json'});
+    if(!navigator.sendBeacon('/api/session/end',body))fetch('/api/session/end',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sessionId:browserSessionId}),keepalive:true}).catch(()=>{});
+  }
+  if(controllerSessionId){
+    const body=new Blob([JSON.stringify({sessionId:controllerSessionId})],{type:'application/json'});
+    if(!navigator.sendBeacon('/control/session/end',body))fetch('/control/session/end',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sessionId:controllerSessionId}),keepalive:true}).catch(()=>{});
+  }
 });
-registerBrowserSession();
-initialize();
+async function boot(){
+  await registerControllerSession();
+  if(await refreshServerState()){
+    await registerBrowserSession();
+    await initialize();
+  }else{
+    statusText.textContent='검색 서버 꺼짐';statusDot.className='status-dot bad';
+    renderCases('검색 서버를 켜면 법제처 자료를 조회할 수 있습니다.');
+  }
+}
+boot();
+setInterval(async()=>{
+  if(controlBusy)return;
+  const wasRunning=serviceRunning;
+  const running=await refreshServerState();
+  if(wasRunning&&!running){
+    apiConfigured=false;browserSessionId='';
+    statusText.textContent='검색 서버 꺼짐';statusDot.className='status-dot bad';
+    cases=[];total=null;hasMore=false;renderCases('검색 서버를 켜면 법제처 자료를 조회할 수 있습니다.');
+  }
+},5000);
