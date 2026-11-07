@@ -311,7 +311,7 @@ function matchesHistory(record,url) {
 }
 function historySummary(record) {
   const answer=String(record.answer||'').replace(/\s+/g,' ');
-  return {id:record.id,createdAt:record.createdAt,updatedAt:record.updatedAt||'',question:record.question,answerPreview:answer.slice(0,190)+(answer.length>190?'…':''),statutesCount:record.statutes?.length||0,casesCount:record.cases?.length||0};
+  return {id:record.id,createdAt:record.createdAt,updatedAt:record.updatedAt||'',title:record.title||record.question,question:record.question,answerPreview:answer.slice(0,190)+(answer.length>190?'…':''),statutesCount:record.statutes?.length||0,casesCount:record.cases?.length||0,newsCount:record.news?.length||0};
 }
 async function withHistoryMutation(action) {
   const previous=researchHistoryMutation;
@@ -347,10 +347,12 @@ function findRelatedHistory(question,records) {
 }
 function statuteKey(item) { return `${String(item.name||'').toLocaleLowerCase('ko-KR').trim()}|${String(item.article||'').toLocaleLowerCase('ko-KR').trim()}`; }
 function caseKey(item) { return String(item.number||'').trim().toLocaleLowerCase('ko-KR')||String(item.sourceUrl||'').trim().toLocaleLowerCase('ko-KR')||`${item.title||''}|${item.court||''}|${item.date||''}`.toLocaleLowerCase('ko-KR'); }
+function newsKey(item) { return String(item.sourceUrl||'').trim().toLocaleLowerCase('ko-KR')||`${item.title||''}|${item.publisher||''}|${item.date||''}`.toLocaleLowerCase('ko-KR'); }
 function mergeResearchEvidence(existing,incoming) {
   const statutes=new Map((existing.statutes||[]).map(item=>[statuteKey(item),item]));
   const cases=new Map((existing.cases||[]).map(item=>[caseKey(item),item]));
-  let addedStatutes=0,changedStatutes=0,addedCases=0,changedCases=0;
+  const news=new Map((existing.news||[]).map(item=>[newsKey(item),item]));
+  let addedStatutes=0,changedStatutes=0,addedCases=0,changedCases=0,addedNews=0,changedNews=0;
   for(const item of incoming.statutes){
     const key=statuteKey(item),previous=statutes.get(key);
     if(!previous){statutes.set(key,item);addedStatutes++;}
@@ -361,12 +363,19 @@ function mergeResearchEvidence(existing,incoming) {
     if(!previous){cases.set(key,item);addedCases++;}
     else if(previous.holding!==item.holding||previous.sourceUrl!==item.sourceUrl){cases.set(key,item);changedCases++;}
   }
+  for(const item of incoming.news){
+    const key=newsKey(item),previous=news.get(key);
+    if(!previous){news.set(key,item);addedNews++;}
+    else if(previous.title!==item.title||previous.publisher!==item.publisher||previous.date!==item.date||previous.excerpt!==item.excerpt){news.set(key,item);changedNews++;}
+  }
   const reasons=[];
   if(addedCases)reasons.push(`판례 ${addedCases}건 추가`);
   if(changedCases)reasons.push(`판례 정보 ${changedCases}건 갱신`);
   if(addedStatutes)reasons.push(`법령 근거 ${addedStatutes}건 추가`);
   if(changedStatutes)reasons.push(`법령 조문 내용 ${changedStatutes}건 변경`);
-  return {statutes:[...statutes.values()],cases:[...cases.values()],reasons};
+  if(addedNews)reasons.push(`뉴스 ${addedNews}건 추가`);
+  if(changedNews)reasons.push(`뉴스 정보 ${changedNews}건 갱신`);
+  return {statutes:[...statutes.values()],cases:[...cases.values()],news:[...news.values()],reasons};
 }
 function stopServerWhenUnused(delay=8000) {
   if(!browserSessionUsed||browserSessions.size||browserShutdownTimer) return;
@@ -480,23 +489,28 @@ async function handleApi(req,res,url) {
   if(url.pathname==='/api/research-history' && req.method==='POST') {
     if(!localClient(req)) return send(res,403,{error:'이 컴퓨터에서만 리서치 기록을 저장할 수 있습니다.'});
     let body;try { body=await readBody(req,96*1024); } catch(error) { return send(res,400,{error:error.message||'기록 형식을 확인해 주세요.'}); }
-    const question=String(body.question||'').trim(),answer=String(body.answer||'').trim();
-    if(!question||!answer||question.length>10000||answer.length>30000) return send(res,400,{error:'질문과 답변을 확인해 주세요. 질문은 10,000자, 답변은 30,000자까지 저장할 수 있습니다.'});
+    const question=String(body.question||''),title=String(body.title||'').trim().slice(0,160),answer=String(body.answer||'').trim();
+    if(!question.trim()||!answer||question.length>10000||answer.length>30000) return send(res,400,{error:'질문과 답변을 확인해 주세요. 질문은 10,000자, 답변은 30,000자까지 저장할 수 있습니다.'});
     const statutes=Array.isArray(body.statutes)?body.statutes.filter(item=>item&&typeof item==='object').slice(0,20).map(item=>({name:String(item.name||'').slice(0,200),article:String(item.article||'').slice(0,120),excerpt:String(item.excerpt||'').slice(0,8000),sourceUrl:httpsUrl(item.sourceUrl)})):[];
     const precedents=Array.isArray(body.cases)?body.cases.filter(item=>item&&typeof item==='object').slice(0,30).map(item=>({title:String(item.title||'').slice(0,300),court:String(item.court||'').slice(0,120),number:String(item.number||'').slice(0,120),date:String(item.date||'').slice(0,40),holding:String(item.holding||'').slice(0,3000),sourceUrl:httpsUrl(item.sourceUrl)})):[];
+    const news=Array.isArray(body.news)?body.news.filter(item=>item&&typeof item==='object').slice(0,30).map(item=>({title:String(item.title||'').trim().slice(0,300),publisher:String(item.publisher||'').trim().slice(0,160),date:String(item.date||'').trim().slice(0,40),excerpt:String(item.excerpt||'').trim().slice(0,1200),sourceUrl:httpsUrl(item.sourceUrl)})).filter(item=>item.title&&item.sourceUrl):[];
     return await withHistoryMutation(async()=>{
       try {
         const existing=findRelatedHistory(question,await loadResearchHistory());
         if(existing){
-          const evidence=mergeResearchEvidence(existing,{statutes,cases:precedents});
-          if(!evidence.reasons.length)return send(res,200,{ok:true,id:existing.id,duplicate:true,updated:false});
+          const evidence=mergeResearchEvidence(existing,{statutes,cases:precedents,news});
+          const titleChanged=Boolean(title&&title!==(existing.title||existing.question.trim().slice(0,80)));
+          const answerChanged=answer!==existing.answer;
+          if(!evidence.reasons.length&&!titleChanged&&!answerChanged)return send(res,200,{ok:true,id:existing.id,duplicate:true,updated:false});
+          if(titleChanged)evidence.reasons.push('기록 제목 요약 갱신');
+          if(answerChanged)evidence.reasons.push('답변 갱신');
           const variants=[...new Set([...(existing.questionVariants||[]),...(question.trim()===existing.question.trim()?[]:[question])])].slice(-20);
-          const updated={...existing,answer,statutes:evidence.statutes,cases:evidence.cases,questionVariants:variants,updatedAt:new Date().toISOString(),updateReason:evidence.reasons.join(', ')};
+          const updated={...existing,title:title||existing.title||existing.question.trim().slice(0,80),answer,statutes:evidence.statutes,cases:evidence.cases,news:evidence.news,questionVariants:variants,updatedAt:new Date().toISOString(),updateReason:evidence.reasons.join(', ')};
           await writeResearchHistory(updated);
           researchHistoryVersion++;researchHistoryCache=null;
           return send(res,200,{ok:true,id:existing.id,duplicate:true,updated:true,updateReason:updated.updateReason});
         }
-        const id=require('node:crypto').randomUUID(),record={id,createdAt:new Date().toISOString(),question,answer,statutes,cases:precedents};
+        const id=require('node:crypto').randomUUID(),record={id,createdAt:new Date().toISOString(),title:title||question.trim().slice(0,80),question,answer,statutes,cases:precedents,news};
         await fs.promises.mkdir(researchHistoryDir,{recursive:true});
         await writeResearchHistory(record);
         researchHistoryVersion++;researchHistoryCache=null;

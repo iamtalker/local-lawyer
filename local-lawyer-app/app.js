@@ -21,7 +21,19 @@ const settingsDialog=document.querySelector('#settings-dialog');
 const caseDialog=document.querySelector('#case-dialog');
 
 function esc(value){return String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));}
-function richText(value){return esc(value).replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>').replace(/\[([^\]]+)\]\((https:\/\/[^\s)]+)\)/g,(_,label,url)=>`<a href="${url}" target="_blank" rel="noreferrer">${label}</a>`).replace(/\n/g,'<br>');}
+function richText(value){
+  const inline=text=>text.replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>').replace(/\[([^\]]+)\]\((https:\/\/[^\s)]+)\)/g,(_,label,url)=>`<a href="${url}" target="_blank" rel="noreferrer">${label}</a>`);
+  const lines=esc(value).split('\n'),html=[];let list='';
+  const closeList=()=>{if(list){html.push(`</${list}>`);list='';}};
+  for(const line of lines){
+    const heading=line.match(/^(#{1,4})\s+(.+)$/),numbered=line.match(/^\s*\d+[.)]\s+(.+)$/),bullet=line.match(/^\s*[-*]\s+(.+)$/);
+    if(!line.trim()){closeList();continue;}
+    if(heading){closeList();const level=Math.min(heading[1].length+1,6);html.push(`<h${level}>${inline(heading[2])}</h${level}>`);continue;}
+    if(numbered||bullet){const type=numbered?'ol':'ul';if(list!==type){closeList();list=type;html.push(`<${list}>`);}html.push(`<li>${inline((numbered||bullet)[1])}</li>`);continue;}
+    closeList();html.push(`<p>${inline(line)}</p>`);
+  }
+  closeList();return html.join('');
+}
 function sourceLinkLabel(value,kind){try{const host=new URL(value).hostname.toLowerCase();return host==='law.go.kr'||host.endsWith('.law.go.kr')?`${kind} 원문 보기 ↗`:'관련 보도 보기 ↗';}catch{return '출처 열기 ↗';}}
 function historySearchParams(query,options={}){const params=new URLSearchParams();if(query)params.set('q',query);for(const key of ['all','any','exclude'])for(const term of options[key]||[])params.append(key,term);return params;}
 function historyFieldTerms(value){return value.match(/"[^"]+"|'[^']+'|[^,;\s]+/g)?.map(term=>term.replace(/^['"]|['"]$/g,''))||[];}
@@ -31,7 +43,7 @@ function renderSearchHistoryResults(items,searchActive,totalCount=items.length){
   if(!searchActive)return;
   document.querySelector('#search-history-count').textContent=`${totalCount}건${totalCount>items.length?` · 최근 ${items.length}건 표시`:''}`;
   if(!items.length){list.innerHTML='<div class="case-empty">검색 조건에 맞는 질문·답변 기록이 없습니다.</div>';return;}
-  list.innerHTML=items.map(item=>`<article class="history-card"><button type="button" class="history-open" data-history-id="${esc(item.id)}"><span class="history-date">${esc(new Date(item.createdAt).toLocaleString('ko-KR'))}${item.updatedAt?` · 갱신 ${esc(new Date(item.updatedAt).toLocaleDateString('ko-KR'))}`:''}</span><strong>${esc(item.question)}</strong><span class="history-preview">${esc(item.answerPreview||String(item.answer||'').replace(/\s+/g,' ').slice(0,190))}</span><span class="history-card-meta">법령 ${item.statutesCount??item.statutes?.length??0} · 판례 ${item.casesCount??item.cases?.length??0}<span>자세히 보기 →</span></span></button><button type="button" class="history-delete" data-delete-history="${esc(item.id)}" aria-label="이 질문·답변 기록 삭제">삭제</button></article>`).join('');
+  list.innerHTML=items.map(item=>`<article class="history-card"><button type="button" class="history-open" data-history-id="${esc(item.id)}"><span class="history-date">${esc(new Date(item.createdAt).toLocaleString('ko-KR'))}${item.updatedAt?` · 갱신 ${esc(new Date(item.updatedAt).toLocaleDateString('ko-KR'))}`:''}</span><strong>${esc(item.title||item.question)}</strong><span class="history-preview">${esc(item.answerPreview||String(item.answer||'').replace(/\s+/g,' ').slice(0,190))}</span><span class="history-card-meta">법령 ${item.statutesCount??item.statutes?.length??0} · 판례 ${item.casesCount??item.cases?.length??0} · 뉴스 ${item.newsCount??0}<span>자세히 보기 →</span></span></button><button type="button" class="history-delete" data-delete-history="${esc(item.id)}" aria-label="이 질문·답변 기록 삭제">삭제</button></article>`).join('');
   list.querySelectorAll('[data-history-id]').forEach(button=>button.addEventListener('click',()=>openResearchRecord(items.find(item=>item.id===button.dataset.historyId))));
   list.querySelectorAll('[data-delete-history]').forEach(button=>button.addEventListener('click',()=>deleteResearchRecord(button.dataset.deleteHistory,button)));
 }
@@ -52,7 +64,7 @@ function renderResearchHistory(){
   const items=historyItems;
   document.querySelector('#history-count').textContent=`${historyTotal}건${historyTotal>items.length?` · 최근 ${items.length}건 표시`:''}`;
   if(!items.length){list.innerHTML=historyTotal?'<div class="case-empty">검색 조건에 맞는 질문·답변 기록이 없습니다.</div>':'<div class="case-empty">저장된 질문·답변이 아직 없습니다. Codex에서 법률 리서치 답변을 받으면 이곳에 기록됩니다.</div>';return;}
-  list.innerHTML=items.map(item=>`<article class="history-card"><button type="button" class="history-open" data-history-id="${esc(item.id)}"><span class="history-date">${esc(new Date(item.createdAt).toLocaleString('ko-KR'))}${item.updatedAt?` · 갱신 ${esc(new Date(item.updatedAt).toLocaleDateString('ko-KR'))}`:''}</span><strong>${esc(item.question)}</strong><span class="history-preview">${esc(item.answerPreview||'')}</span><span class="history-card-meta">법령 ${item.statutesCount??0} · 판례 ${item.casesCount??0}<span>자세히 보기 →</span></span></button><button type="button" class="history-delete" data-delete-history="${esc(item.id)}" aria-label="이 질문·답변 기록 삭제">삭제</button></article>`).join('');
+  list.innerHTML=items.map(item=>`<article class="history-card"><button type="button" class="history-open" data-history-id="${esc(item.id)}"><span class="history-date">${esc(new Date(item.createdAt).toLocaleString('ko-KR'))}${item.updatedAt?` · 갱신 ${esc(new Date(item.updatedAt).toLocaleDateString('ko-KR'))}`:''}</span><strong>${esc(item.title||item.question)}</strong><span class="history-preview">${esc(item.answerPreview||'')}</span><span class="history-card-meta">법령 ${item.statutesCount??0} · 판례 ${item.casesCount??0} · 뉴스 ${item.newsCount??0}<span>자세히 보기 →</span></span></button><button type="button" class="history-delete" data-delete-history="${esc(item.id)}" aria-label="이 질문·답변 기록 삭제">삭제</button></article>`).join('');
   list.querySelectorAll('[data-history-id]').forEach(button=>button.addEventListener('click',()=>openResearchRecord(items.find(item=>item.id===button.dataset.historyId))));
   list.querySelectorAll('[data-delete-history]').forEach(button=>button.addEventListener('click',()=>deleteResearchRecord(button.dataset.deleteHistory,button)));
 }
@@ -81,13 +93,14 @@ async function loadResearchRecordPage(id){
   try{
     const response=await fetch(`/api/research-history/${encodeURIComponent(id)}`),item=await response.json();
     if(!response.ok)throw new Error(item.error||'기록을 불러오지 못했습니다.');
-    document.title=`${String(item.question||'질문·답변').slice(0,60)} — 로컬 변호사`;
-    document.querySelector('#record-title').textContent=item.question||'질문·답변';
+    document.title=`${String(item.title||item.question||'질문·답변').slice(0,60)} — 로컬 변호사`;
+    document.querySelector('#record-title').textContent=item.title||item.question||'질문·답변';
     document.querySelector('#record-date').textContent=`등록 ${new Date(item.createdAt).toLocaleString('ko-KR')}${item.updatedAt?` · 갱신 ${new Date(item.updatedAt).toLocaleString('ko-KR')} (${item.updateReason||'근거 보강'})`:''}`;
   const laws=(item.statutes||[]).length?`<section class="history-source-group"><h3>근거 법령</h3>${item.statutes.map(law=>`<article class="history-source"><h4>${esc([law.name,law.article].filter(Boolean).join(' · ')||'법령')}</h4>${law.excerpt?`<blockquote>${richText(law.excerpt)}</blockquote>`:''}${law.sourceUrl?`<a href="${esc(law.sourceUrl)}" target="_blank" rel="noreferrer">${sourceLinkLabel(law.sourceUrl,'법령')}</a>`:''}</article>`).join('')}</section>`:'';
   const precedents=(item.cases||[]).length?`<section class="history-source-group"><h3>관련 판례</h3>${item.cases.map(precedent=>`<article class="history-source"><h4>${esc(precedent.title||'판례')}</h4><div class="history-case-meta">${esc([precedent.court,precedent.number,precedent.date].filter(Boolean).join(' · '))}</div>${precedent.holding?`<p>${richText(precedent.holding)}</p>`:''}${precedent.sourceUrl?`<a href="${esc(precedent.sourceUrl)}" target="_blank" rel="noreferrer">${sourceLinkLabel(precedent.sourceUrl,'판례')}</a>`:''}</article>`).join('')}</section>`:'';
+  const news=(item.news||[]).length?`<section class="history-source-group"><h3>관련 뉴스</h3>${item.news.map(article=>`<article class="history-source"><div class="history-news-heading"><h4>${esc(article.title||'뉴스')}</h4>${article.sourceUrl?`<a href="${esc(article.sourceUrl)}" target="_blank" rel="noreferrer">기사 보기 ↗</a>`:''}</div><div class="history-case-meta">${esc([article.publisher,article.date].filter(Boolean).join(' · '))}</div>${article.excerpt?`<p>${richText(article.excerpt)}</p>`:''}</article>`).join('')}</section>`:'';
   const variants=(item.questionVariants||[]).length?`<section class="history-source-group"><h3>이어진 질문</h3>${item.questionVariants.map(question=>`<p>${richText(question)}</p>`).join('')}</section>`:'';
-    detail.innerHTML=`<section class="record-answer"><h2>질문</h2><div>${richText(item.question)}</div></section>${variants}<section class="record-answer"><h2>답변</h2><div>${richText(item.answer)}</div></section>${laws}${precedents}`;
+    detail.innerHTML=`<section class="record-answer"><h2>질문</h2><div>${richText(item.question)}</div></section>${variants}<section class="record-answer"><h2>답변</h2><div>${richText(item.answer)}</div></section>${laws}${precedents}${news}`;
   }catch(error){detail.innerHTML=`<div class="case-empty">${esc(error.message)}</div>`;}
 }
 function showToast(message){const toast=document.querySelector('#toast');toast.textContent=message;toast.classList.add('show');setTimeout(()=>toast.classList.remove('show'),3500);}

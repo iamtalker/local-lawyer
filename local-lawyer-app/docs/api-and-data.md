@@ -31,7 +31,7 @@
 
 - `GET /api/research-history`: 최근 기록 요약. `q`, `all`, `any`, `exclude`, `limit` 지원. 기본 상한은 500건입니다.
 - `GET /api/research-history/<ID>`: 한 기록의 전체 내용
-- `POST /api/research-history`: 질문·답변 및 법령·판례 근거 저장. 비슷한 질문은 새 항목 대신 기존 기록을 보강할 수 있습니다.
+- `POST /api/research-history`: 요약 제목, 질문·답변, 법령·판례·뉴스 근거 저장. 뉴스 항목은 `title`, `publisher`, `date`, `excerpt`, `sourceUrl`을 사용합니다. 비슷한 질문은 새 항목 대신 기존 기록을 보강할 수 있습니다.
 - `DELETE /api/research-history/<ID>`: 해당 기록 삭제
 
 기록 데이터는 개인 데이터입니다. 서버는 저장 폴더를 정적 파일로 제공하지 않습니다.
