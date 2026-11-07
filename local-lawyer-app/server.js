@@ -18,6 +18,10 @@ let oc = process.env.MOLEG_OC || '';
 const dataDir = path.join(root, 'data');
 const casesDir = path.join(dataDir, 'cases');
 const researchHistoryDir = path.join(dataDir, 'research-history');
+let researchHistoryCache = null;
+let researchHistoryLoad = null;
+let researchHistoryVersion = 0;
+let researchHistoryMutation = Promise.resolve();
 const legacyViewedDir = path.join(dataDir, 'viewed');
 const invalidDir = path.join(dataDir, 'quarantine', 'invalid-case-responses');
 const caseCategories = ['민사','형사','행정','특허','가사','선거','헌법재판','헌법','기타'];
@@ -45,7 +49,7 @@ function findRows(data, preferred=['prec','Prec','판례','precList','PrecList',
   };
   return visit(data) || [];
 }
-function normalize(row) {
+function normalize(row,{includeContent=false}={}) {
   const id = String(findValue(row,['판례정보일련번호','판례일련번호','precSeq','ID','id']) || '');
   const dateRaw = String(findValue(row,['선고일자','선고일','precDate']) || '');
   const date = /^\d{8}$/.test(dateRaw) ? `${dateRaw.slice(0,4)}. ${dateRaw.slice(4,6)}. ${dateRaw.slice(6,8)}.` : dateRaw;
@@ -58,7 +62,7 @@ function normalize(row) {
     decision:String(findValue(row,['선고','판결유형','decision']) || ''),
     type:String(findValue(row,['사건종류명','사건종류','caseType']) || ''),
     summary:String(findValue(row,['판결요지','판시사항','요지','summary']) || ''),
-    content:String(findValue(row,['판례내용','판례본문','판결내용','content']) || ''),
+    ...(includeContent?{content:String(findValue(row,['판례내용','판례본문','판결내용','content']) || '')}:{}),
     sourceUrl:id ? `https://www.law.go.kr/precInfoP.do?precSeq=${encodeURIComponent(id)}` : 'https://www.law.go.kr/LSW/precInfoP.do'
   };
 }
@@ -257,6 +261,91 @@ function localClient(req) {
 function httpsUrl(value) {
   try { const url=new URL(String(value||'')); return url.protocol==='https:'?url.href:''; } catch { return ''; }
 }
+async function loadResearchHistory() {
+  if(researchHistoryCache) return researchHistoryCache;
+  if(!researchHistoryLoad) researchHistoryLoad=(async()=>{
+    const version=researchHistoryVersion;
+    let names=[];try{names=(await fs.promises.readdir(researchHistoryDir)).filter(name=>/^[a-f0-9-]{36}\.json$/i.test(name));}catch{}
+    const recent=(await Promise.all(names.map(async name=>{try{return {name,mtime:(await fs.promises.stat(path.join(researchHistoryDir,name))).mtimeMs};}catch{return null;}}))).filter(Boolean).sort((a,b)=>b.mtime-a.mtime).slice(0,500);
+    const records=await Promise.all(recent.map(async ({name})=>{try{return JSON.parse(await fs.promises.readFile(path.join(researchHistoryDir,name),'utf8'));}catch{return null;}}));
+    researchHistoryLoad=null;
+    if(version!==researchHistoryVersion)return loadResearchHistory();
+    researchHistoryCache=records.filter(record=>record&&record.id).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)));
+    return researchHistoryCache;
+  })().catch(error=>{researchHistoryLoad=null;throw error;});
+  return researchHistoryLoad;
+}
+function matchesHistory(record,url) {
+  const text=`${record.question||''}\n${record.answer||''}`.toLocaleLowerCase('ko-KR');
+  const query=(url.searchParams.get('q')||'').trim();
+  if(query){
+    try{const {rpn,terms}=parseExpression(query);if(!evaluateExpression(rpn,new Set(terms.filter(term=>text.includes(term.toLocaleLowerCase('ko-KR'))))))return false;}
+    catch{return text.includes(query.toLocaleLowerCase('ko-KR'));}
+  }
+  const all=url.searchParams.getAll('all').flatMap(value=>value.split(/[\n,;]/)).map(value=>value.trim().toLocaleLowerCase('ko-KR')).filter(Boolean);
+  const any=url.searchParams.getAll('any').flatMap(value=>value.split(/[\n,;]/)).map(value=>value.trim().toLocaleLowerCase('ko-KR')).filter(Boolean);
+  const excluded=url.searchParams.getAll('exclude').flatMap(value=>value.split(/[\n,;]/)).map(value=>value.trim().toLocaleLowerCase('ko-KR')).filter(Boolean);
+  return all.every(term=>text.includes(term))&&(!any.length||any.some(term=>text.includes(term)))&&!excluded.some(term=>text.includes(term));
+}
+function historySummary(record) {
+  const answer=String(record.answer||'').replace(/\s+/g,' ');
+  return {id:record.id,createdAt:record.createdAt,updatedAt:record.updatedAt||'',question:record.question,answerPreview:answer.slice(0,190)+(answer.length>190?'…':''),statutesCount:record.statutes?.length||0,casesCount:record.cases?.length||0};
+}
+async function withHistoryMutation(action) {
+  const previous=researchHistoryMutation;
+  let release;researchHistoryMutation=new Promise(resolve=>{release=resolve;});
+  await previous;
+  try{return await action();}finally{release();}
+}
+async function writeResearchHistory(record) {
+  const file=path.join(researchHistoryDir,`${record.id}.json`),temporary=`${file}.${require('node:crypto').randomUUID()}.tmp`;
+  try{await fs.promises.writeFile(temporary,JSON.stringify(record,null,2),'utf8');await fs.promises.rename(temporary,file);}
+  catch(error){try{await fs.promises.unlink(temporary);}catch{}throw error;}
+}
+function questionTokens(value) {
+  const ignored=new Set(['대충','뭐','뭔데','질문','알려줘','알려주세요','해주세요','해줘','궁금해','어떻게','어떤','인가','인가요','나요','관련','비슷한','같은','경우','알고','싶어','싶습니다','정도','얼마','좀','대략','대해서']);
+  return [...new Set(String(value||'').toLocaleLowerCase('ko-KR').normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu,' ').trim().split(/\s+/).map(token=>token.length>2?token.replace(/(은|는|이가|가|을|를|와|과|에서|으로|로|의|도|만|까지|이|에)$/u,''):token).filter(token=>token&&!ignored.has(token)))];
+}
+function questionSimilarity(left,right) {
+  const a=questionTokens(left),b=questionTokens(right);
+  if(!a.length||!b.length)return 0;
+  if(a.join('')===b.join(''))return 1;
+  const shared=a.filter(token=>b.includes(token)).length;
+  return shared>=2?shared/Math.max(a.length,b.length):0;
+}
+function findRelatedHistory(question,records) {
+  let best=null,bestScore=0,tied=false;
+  for(const record of records){
+    const score=questionSimilarity(question,record.question);
+    if(score<.66)continue;
+    if(score>bestScore){best=record;bestScore=score;tied=false;}
+    else if(score===bestScore)tied=true;
+  }
+  return tied?null:best;
+}
+function statuteKey(item) { return `${String(item.name||'').toLocaleLowerCase('ko-KR').trim()}|${String(item.article||'').toLocaleLowerCase('ko-KR').trim()}`; }
+function caseKey(item) { return String(item.number||'').trim().toLocaleLowerCase('ko-KR')||String(item.sourceUrl||'').trim().toLocaleLowerCase('ko-KR')||`${item.title||''}|${item.court||''}|${item.date||''}`.toLocaleLowerCase('ko-KR'); }
+function mergeResearchEvidence(existing,incoming) {
+  const statutes=new Map((existing.statutes||[]).map(item=>[statuteKey(item),item]));
+  const cases=new Map((existing.cases||[]).map(item=>[caseKey(item),item]));
+  let addedStatutes=0,changedStatutes=0,addedCases=0,changedCases=0;
+  for(const item of incoming.statutes){
+    const key=statuteKey(item),previous=statutes.get(key);
+    if(!previous){statutes.set(key,item);addedStatutes++;}
+    else if(previous.excerpt!==item.excerpt||previous.sourceUrl!==item.sourceUrl){statutes.set(key,item);changedStatutes++;}
+  }
+  for(const item of incoming.cases){
+    const key=caseKey(item),previous=cases.get(key);
+    if(!previous){cases.set(key,item);addedCases++;}
+    else if(previous.holding!==item.holding||previous.sourceUrl!==item.sourceUrl){cases.set(key,item);changedCases++;}
+  }
+  const reasons=[];
+  if(addedCases)reasons.push(`판례 ${addedCases}건 추가`);
+  if(changedCases)reasons.push(`판례 정보 ${changedCases}건 갱신`);
+  if(addedStatutes)reasons.push(`법령 근거 ${addedStatutes}건 추가`);
+  if(changedStatutes)reasons.push(`법령 조문 내용 ${changedStatutes}건 변경`);
+  return {statutes:[...statutes.values()],cases:[...cases.values()],reasons};
+}
 function stopServerWhenUnused(delay=8000) {
   if(!browserSessionUsed||browserSessions.size||browserShutdownTimer) return;
   browserShutdownTimer=setTimeout(()=>{
@@ -348,31 +437,48 @@ async function handleApi(req,res,url) {
     browserSessions.delete(String(body.sessionId||''));stopServerWhenUnused();return send(res,200,{ok:true});
   }
   if(url.pathname==='/api/research-history' && req.method==='GET') {
-    let items=[];
     try {
-      items=fs.readdirSync(researchHistoryDir).filter(name=>name.endsWith('.json')).map(name=>{
-        try { return JSON.parse(fs.readFileSync(path.join(researchHistoryDir,name),'utf8')); } catch { return null; }
-      }).filter(Boolean).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,500);
-    } catch {}
-    return send(res,200,{items,total:items.length});
+      const records=await loadResearchHistory(),matches=records.filter(record=>matchesHistory(record,url));
+      const items=matches.slice(0,500).map(historySummary);
+      return send(res,200,{items,total:matches.length});
+    } catch { return send(res,500,{error:'리서치 기록을 읽지 못했습니다.'}); }
   }
   const historyMatch=url.pathname.match(/^\/api\/research-history\/([a-f0-9-]{36})$/i);
   if(historyMatch && req.method==='GET') {
-    try { return send(res,200,JSON.parse(fs.readFileSync(path.join(researchHistoryDir,`${historyMatch[1]}.json`),'utf8'))); }
-    catch { return send(res,404,{error:'리서치 기록을 찾을 수 없습니다.'}); }
+    try { return send(res,200,JSON.parse(await fs.promises.readFile(path.join(researchHistoryDir,`${historyMatch[1]}.json`),'utf8'))); }
+    catch(error) { return send(res,error.code==='ENOENT'?404:500,{error:error.code==='ENOENT'?'리서치 기록을 찾을 수 없습니다.':'리서치 기록을 읽지 못했습니다.'}); }
+  }
+  if(historyMatch && req.method==='DELETE') {
+    if(!localClient(req)) return send(res,403,{error:'이 컴퓨터에서만 리서치 기록을 삭제할 수 있습니다.'});
+    try { return await withHistoryMutation(async()=>{await fs.promises.unlink(path.join(researchHistoryDir,`${historyMatch[1]}.json`));researchHistoryVersion++;researchHistoryCache=null;return send(res,200,{ok:true});}); }
+    catch(error) { return send(res,error.code==='ENOENT'?404:500,{error:error.code==='ENOENT'?'리서치 기록을 찾을 수 없습니다.':'리서치 기록을 삭제하지 못했습니다.'}); }
   }
   if(url.pathname==='/api/research-history' && req.method==='POST') {
     if(!localClient(req)) return send(res,403,{error:'이 컴퓨터에서만 리서치 기록을 저장할 수 있습니다.'});
     let body;try { body=await readBody(req,96*1024); } catch(error) { return send(res,400,{error:error.message||'기록 형식을 확인해 주세요.'}); }
     const question=String(body.question||'').trim(),answer=String(body.answer||'').trim();
     if(!question||!answer||question.length>10000||answer.length>30000) return send(res,400,{error:'질문과 답변을 확인해 주세요. 질문은 10,000자, 답변은 30,000자까지 저장할 수 있습니다.'});
-    const statutes=Array.isArray(body.statutes)?body.statutes.slice(0,20).map(item=>({name:String(item.name||'').slice(0,200),article:String(item.article||'').slice(0,120),excerpt:String(item.excerpt||'').slice(0,8000),sourceUrl:httpsUrl(item.sourceUrl)})):[];
-    const precedents=Array.isArray(body.cases)?body.cases.slice(0,30).map(item=>({title:String(item.title||'').slice(0,300),court:String(item.court||'').slice(0,120),number:String(item.number||'').slice(0,120),date:String(item.date||'').slice(0,40),holding:String(item.holding||'').slice(0,3000),sourceUrl:httpsUrl(item.sourceUrl)})):[];
-    const id=require('node:crypto').randomUUID();
-    const record={id,createdAt:new Date().toISOString(),question,answer,statutes,cases:precedents};
-    try { fs.mkdirSync(researchHistoryDir,{recursive:true});fs.writeFileSync(path.join(researchHistoryDir,`${id}.json`),JSON.stringify(record,null,2),'utf8'); }
-    catch { return send(res,500,{error:'리서치 기록을 로컬에 저장하지 못했습니다.'}); }
-    return send(res,201,record);
+    const statutes=Array.isArray(body.statutes)?body.statutes.filter(item=>item&&typeof item==='object').slice(0,20).map(item=>({name:String(item.name||'').slice(0,200),article:String(item.article||'').slice(0,120),excerpt:String(item.excerpt||'').slice(0,8000),sourceUrl:httpsUrl(item.sourceUrl)})):[];
+    const precedents=Array.isArray(body.cases)?body.cases.filter(item=>item&&typeof item==='object').slice(0,30).map(item=>({title:String(item.title||'').slice(0,300),court:String(item.court||'').slice(0,120),number:String(item.number||'').slice(0,120),date:String(item.date||'').slice(0,40),holding:String(item.holding||'').slice(0,3000),sourceUrl:httpsUrl(item.sourceUrl)})):[];
+    return await withHistoryMutation(async()=>{
+      try {
+        const existing=findRelatedHistory(question,await loadResearchHistory());
+        if(existing){
+          const evidence=mergeResearchEvidence(existing,{statutes,cases:precedents});
+          if(!evidence.reasons.length)return send(res,200,{ok:true,id:existing.id,duplicate:true,updated:false});
+          const variants=[...new Set([...(existing.questionVariants||[]),...(question.trim()===existing.question.trim()?[]:[question])])].slice(-20);
+          const updated={...existing,answer,statutes:evidence.statutes,cases:evidence.cases,questionVariants:variants,updatedAt:new Date().toISOString(),updateReason:evidence.reasons.join(', ')};
+          await writeResearchHistory(updated);
+          researchHistoryVersion++;researchHistoryCache=null;
+          return send(res,200,{ok:true,id:existing.id,duplicate:true,updated:true,updateReason:updated.updateReason});
+        }
+        const id=require('node:crypto').randomUUID(),record={id,createdAt:new Date().toISOString(),question,answer,statutes,cases:precedents};
+        await fs.promises.mkdir(researchHistoryDir,{recursive:true});
+        await writeResearchHistory(record);
+        researchHistoryVersion++;researchHistoryCache=null;
+        return send(res,201,record);
+      }catch{return send(res,500,{error:'리서치 기록을 로컬에 저장하지 못했습니다.'});}
+    });
   }
   if(url.pathname==='/api/status' && req.method==='GET') return send(res,200,{configured:Boolean(oc),source:'법제처 판례·현행법령 Open API'});
   if(url.pathname==='/api/settings' && req.method==='POST') {
@@ -476,7 +582,7 @@ async function handleApi(req,res,url) {
     } catch {}
     try {
       const raw=await requestLawApi(oc,{detailId:id});
-      const record=normalize(raw);
+      const record=normalize(raw,{includeContent:true});
       if(!record.id) record.id=id;
       if(!hasCaseData(record)) return send(res,502,{error:'법제처 응답에 판례 정보가 없어 저장하지 않았습니다. 잠시 후 다시 시도해 주세요.'});
       const saved=enrichCaseDocument({savedAt:new Date().toISOString(),source:'법제처 국가법령정보센터 Open API',record,raw});

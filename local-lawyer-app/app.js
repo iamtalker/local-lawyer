@@ -8,35 +8,86 @@ let loading=false;
 let page=1;
 let hasMore=false;
 let total=null;
+let historyItems=[];
+let historySearchSequence=0;
+let historyTotal=0;
+let historyLoadSequence=0;
+let historySearchTimer=null;
 const caseList=document.querySelector('#case-list');
 const statusText=document.querySelector('#api-status');
 const statusDot=document.querySelector('.top-status .status-dot');
 const settingsDialog=document.querySelector('#settings-dialog');
 const caseDialog=document.querySelector('#case-dialog');
-const historyDialog=document.querySelector('#history-dialog');
 
 function esc(value){return String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));}
 function richText(value){return esc(value).replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>').replace(/\[([^\]]+)\]\((https:\/\/[^\s)]+)\)/g,(_,label,url)=>`<a href="${url}" target="_blank" rel="noreferrer">${label}</a>`).replace(/\n/g,'<br>');}
-function sourceLinkLabel(value,kind){try{return new URL(value).hostname.toLowerCase().endsWith('law.go.kr')?`${kind} 원문 보기 ↗`:'관련 보도 보기 ↗';}catch{return '출처 열기 ↗';}}
-function renderResearchHistory(items){
-  const list=document.querySelector('#history-list');
-  document.querySelector('#history-count').textContent=`${items.length}건`;
-  if(!items.length){list.innerHTML='<div class="case-empty">저장된 질문·답변이 아직 없습니다. Codex에서 법률 리서치 답변을 받으면 이곳에 기록됩니다.</div>';return;}
-  list.innerHTML=items.map(item=>`<button type="button" class="history-card" data-history-id="${esc(item.id)}"><span class="history-date">${esc(new Date(item.createdAt).toLocaleString('ko-KR'))}</span><strong>${esc(item.question)}</strong><span class="history-preview">${esc(String(item.answer||'').replace(/\s+/g,' ').slice(0,190))}${String(item.answer||'').length>190?'…':''}</span><span class="history-card-meta">법령 ${item.statutes?.length||0} · 판례 ${item.cases?.length||0}<span>자세히 보기 →</span></span></button>`).join('');
+function sourceLinkLabel(value,kind){try{const host=new URL(value).hostname.toLowerCase();return host==='law.go.kr'||host.endsWith('.law.go.kr')?`${kind} 원문 보기 ↗`:'관련 보도 보기 ↗';}catch{return '출처 열기 ↗';}}
+function historySearchParams(query,options={}){const params=new URLSearchParams();if(query)params.set('q',query);for(const key of ['all','any','exclude'])for(const term of options[key]||[])params.append(key,term);return params;}
+function historyFieldTerms(value){return value.match(/"[^"]+"|'[^']+'|[^,;\s]+/g)?.map(term=>term.replace(/^['"]|['"]$/g,''))||[];}
+function renderSearchHistoryResults(items,searchActive,totalCount=items.length){
+  const section=document.querySelector('#search-history-results'),list=document.querySelector('#search-history-list');
+  section.hidden=!searchActive;
+  if(!searchActive)return;
+  document.querySelector('#search-history-count').textContent=`${totalCount}건${totalCount>items.length?` · 최근 ${items.length}건 표시`:''}`;
+  if(!items.length){list.innerHTML='<div class="case-empty">검색 조건에 맞는 질문·답변 기록이 없습니다.</div>';return;}
+  list.innerHTML=items.map(item=>`<article class="history-card"><button type="button" class="history-open" data-history-id="${esc(item.id)}"><span class="history-date">${esc(new Date(item.createdAt).toLocaleString('ko-KR'))}${item.updatedAt?` · 갱신 ${esc(new Date(item.updatedAt).toLocaleDateString('ko-KR'))}`:''}</span><strong>${esc(item.question)}</strong><span class="history-preview">${esc(item.answerPreview||String(item.answer||'').replace(/\s+/g,' ').slice(0,190))}</span><span class="history-card-meta">법령 ${item.statutesCount??item.statutes?.length??0} · 판례 ${item.casesCount??item.cases?.length??0}<span>자세히 보기 →</span></span></button><button type="button" class="history-delete" data-delete-history="${esc(item.id)}" aria-label="이 질문·답변 기록 삭제">삭제</button></article>`).join('');
   list.querySelectorAll('[data-history-id]').forEach(button=>button.addEventListener('click',()=>openResearchRecord(items.find(item=>item.id===button.dataset.historyId))));
+  list.querySelectorAll('[data-delete-history]').forEach(button=>button.addEventListener('click',()=>deleteResearchRecord(button.dataset.deleteHistory,button)));
+}
+async function searchRelatedHistory(query,options){
+  const sequence=++historySearchSequence;
+  const advanced=['all','any','exclude'].some(key=>Array.isArray(options[key])&&options[key].length);
+  const active=Boolean(query||advanced);
+  if(!active){renderSearchHistoryResults([],false);return;}
+  try{
+    const response=await fetch(`/api/research-history?${historySearchParams(query,options)}`),data=await response.json();
+    if(sequence!==historySearchSequence)return;
+    if(!response.ok)throw new Error(data.error||'질문·답변 기록을 불러오지 못했습니다.');
+    renderSearchHistoryResults(data.items||[],true,data.total||0);
+  }catch(error){if(sequence!==historySearchSequence)return;renderSearchHistoryResults([],true);document.querySelector('#search-history-list').innerHTML=`<div class="case-empty">${esc(error.message)}</div>`;}
+}
+function renderResearchHistory(){
+  const list=document.querySelector('#history-list');
+  const items=historyItems;
+  document.querySelector('#history-count').textContent=`${historyTotal}건${historyTotal>items.length?` · 최근 ${items.length}건 표시`:''}`;
+  if(!items.length){list.innerHTML=historyTotal?'<div class="case-empty">검색 조건에 맞는 질문·답변 기록이 없습니다.</div>':'<div class="case-empty">저장된 질문·답변이 아직 없습니다. Codex에서 법률 리서치 답변을 받으면 이곳에 기록됩니다.</div>';return;}
+  list.innerHTML=items.map(item=>`<article class="history-card"><button type="button" class="history-open" data-history-id="${esc(item.id)}"><span class="history-date">${esc(new Date(item.createdAt).toLocaleString('ko-KR'))}${item.updatedAt?` · 갱신 ${esc(new Date(item.updatedAt).toLocaleDateString('ko-KR'))}`:''}</span><strong>${esc(item.question)}</strong><span class="history-preview">${esc(item.answerPreview||'')}</span><span class="history-card-meta">법령 ${item.statutesCount??0} · 판례 ${item.casesCount??0}<span>자세히 보기 →</span></span></button><button type="button" class="history-delete" data-delete-history="${esc(item.id)}" aria-label="이 질문·답변 기록 삭제">삭제</button></article>`).join('');
+  list.querySelectorAll('[data-history-id]').forEach(button=>button.addEventListener('click',()=>openResearchRecord(items.find(item=>item.id===button.dataset.historyId))));
+  list.querySelectorAll('[data-delete-history]').forEach(button=>button.addEventListener('click',()=>deleteResearchRecord(button.dataset.deleteHistory,button)));
 }
 async function loadResearchHistory(){
+  const sequence=++historyLoadSequence;
   const list=document.querySelector('#history-list');list.innerHTML='<div class="case-empty">기록을 불러오고 있습니다.</div>';
-  try{const response=await fetch('/api/research-history');const data=await response.json();if(!response.ok)throw new Error(data.error||'기록을 불러오지 못했습니다.');renderResearchHistory(data.items||[]);}
-  catch(error){list.innerHTML=`<div class="case-empty">${esc(error.message)}</div>`;}
+  const query=document.querySelector('#history-query').value.trim(),options={all:historyFieldTerms(document.querySelector('#history-all').value),any:historyFieldTerms(document.querySelector('#history-any').value),exclude:historyFieldTerms(document.querySelector('#history-exclude').value)};
+  try{const response=await fetch(`/api/research-history?${historySearchParams(query,options)}`);const data=await response.json();if(sequence!==historyLoadSequence)return;if(!response.ok)throw new Error(data.error||'기록을 불러오지 못했습니다.');historyItems=data.items||[];historyTotal=data.total||0;renderResearchHistory();}
+  catch(error){if(sequence===historyLoadSequence)list.innerHTML=`<div class="case-empty">${esc(error.message)}</div>`;}
+}
+async function deleteResearchRecord(id,button){
+  if(!confirm('이 질문·답변 기록을 삭제할까요? 삭제한 기록은 복구할 수 없습니다.'))return;
+  button.disabled=true;
+  try{const response=await fetch(`/api/research-history/${encodeURIComponent(id)}`,{method:'DELETE'});const data=await response.json();if(!response.ok)throw new Error(data.error||'기록을 삭제하지 못했습니다.');historyLoadSequence++;historySearchSequence++;if(!document.querySelector('#history-view').hidden){historyItems=historyItems.filter(item=>item.id!==id);historyTotal=Math.max(0,historyTotal-1);renderResearchHistory();}searchRelatedHistory(activeQuery,activeOptions);showToast('질문·답변 기록을 삭제했습니다.');}
+  catch(error){showToast(error.message);button.disabled=false;}
 }
 function openResearchRecord(item){
   if(!item)return;
-  document.querySelector('#history-dialog-title').textContent=String(item.question||'질문·답변').slice(0,100);
+  const tab=window.open(`${location.origin}/?research=${encodeURIComponent(item.id)}`,'_blank');
+  if(tab)tab.opener=null;else showToast('새 탭을 열 수 없습니다. 브라우저의 팝업 차단 설정을 확인해 주세요.');
+}
+async function loadResearchRecordPage(id){
+  const detail=document.querySelector('#record-detail');
+  document.querySelector('#search-view').hidden=true;document.querySelector('#history-view').hidden=true;document.querySelector('#record-view').hidden=false;document.querySelector('.main-nav').hidden=true;
+  detail.innerHTML='<div class="case-empty">기록을 불러오고 있습니다.</div>';
+  try{
+    const response=await fetch(`/api/research-history/${encodeURIComponent(id)}`),item=await response.json();
+    if(!response.ok)throw new Error(item.error||'기록을 불러오지 못했습니다.');
+    document.title=`${String(item.question||'질문·답변').slice(0,60)} — 로컬 변호사`;
+    document.querySelector('#record-title').textContent=item.question||'질문·답변';
+    document.querySelector('#record-date').textContent=`등록 ${new Date(item.createdAt).toLocaleString('ko-KR')}${item.updatedAt?` · 갱신 ${new Date(item.updatedAt).toLocaleString('ko-KR')} (${item.updateReason||'근거 보강'})`:''}`;
   const laws=(item.statutes||[]).length?`<section class="history-source-group"><h3>근거 법령</h3>${item.statutes.map(law=>`<article class="history-source"><h4>${esc([law.name,law.article].filter(Boolean).join(' · ')||'법령')}</h4>${law.excerpt?`<blockquote>${richText(law.excerpt)}</blockquote>`:''}${law.sourceUrl?`<a href="${esc(law.sourceUrl)}" target="_blank" rel="noreferrer">${sourceLinkLabel(law.sourceUrl,'법령')}</a>`:''}</article>`).join('')}</section>`:'';
   const precedents=(item.cases||[]).length?`<section class="history-source-group"><h3>관련 판례</h3>${item.cases.map(precedent=>`<article class="history-source"><h4>${esc(precedent.title||'판례')}</h4><div class="history-case-meta">${esc([precedent.court,precedent.number,precedent.date].filter(Boolean).join(' · '))}</div>${precedent.holding?`<p>${richText(precedent.holding)}</p>`:''}${precedent.sourceUrl?`<a href="${esc(precedent.sourceUrl)}" target="_blank" rel="noreferrer">${sourceLinkLabel(precedent.sourceUrl,'판례')}</a>`:''}</article>`).join('')}</section>`:'';
-  document.querySelector('#history-detail-body').innerHTML=`<div class="history-question"><span>질문</span><p>${richText(item.question)}</p><time>${esc(new Date(item.createdAt).toLocaleString('ko-KR'))}</time></div><section class="history-answer"><h3>설명</h3><div>${richText(item.answer)}</div></section>${laws}${precedents}`;
-  historyDialog.showModal();
+  const variants=(item.questionVariants||[]).length?`<section class="history-source-group"><h3>이어진 질문</h3>${item.questionVariants.map(question=>`<p>${richText(question)}</p>`).join('')}</section>`:'';
+    detail.innerHTML=`<section class="record-answer"><h2>질문</h2><div>${richText(item.question)}</div></section>${variants}<section class="record-answer"><h2>답변</h2><div>${richText(item.answer)}</div></section>${laws}${precedents}`;
+  }catch(error){detail.innerHTML=`<div class="case-empty">${esc(error.message)}</div>`;}
 }
 function showToast(message){const toast=document.querySelector('#toast');toast.textContent=message;toast.classList.add('show');setTimeout(()=>toast.classList.remove('show'),3500);}
 function formatCaseText(value){
@@ -87,6 +138,7 @@ document.querySelectorAll('.date-picker').forEach(picker=>{
   textField.addEventListener('focus',()=>{if(validDateInput(textField.value))picker.value=textField.value;});
 });
 async function search(query=activeQuery,options=activeOptions,requestedPage=1,append=false){
+  searchRelatedHistory(query,options);
   if(!apiConfigured){renderCases('API 설정에서 법제처 OC 인증값을 저장하면 최신 판례를 불러옵니다.');return;}
   loading=true;hasMore=false;renderCases();
   const params=new URLSearchParams();
@@ -175,10 +227,11 @@ async function openDocument(id,collection='cases'){
     body.innerHTML=`<div class="detail-meta">${meta}</div><div class="detail-content">${esc(content)}</div><div class="detail-save-note">열람 자료를 로컬 프로젝트의 ${esc(storage)} 폴더에 저장했습니다. 저장 시각: ${esc(new Date(item.savedAt).toLocaleString('ko-KR'))}<br><a href="${esc(item.sourceUrl)}" target="_blank" rel="noreferrer">법제처 원문 페이지 열기 ↗</a></div>`;
   }catch(error){body.innerHTML=`<p>${esc(error.message)}</p>`;}
 }
-async function initialize(){
+async function initialize({skipSearch=false}={}){
   try{
     const response=await fetch('/api/status');const status=await response.json();apiConfigured=Boolean(status.configured);
     if(!apiConfigured){statusText.textContent='API 설정 필요';statusDot.className='status-dot bad';renderCases();return;}
+    if(skipSearch){statusText.textContent='법제처 API 연결됨';statusDot.className='status-dot good';return;}
     statusText.textContent='최신 판례 조회 중';
     const connected=await search('',{},1,false);
     if(connected){statusText.textContent='법제처 API 연결됨';statusDot.className='status-dot good';}
@@ -268,6 +321,14 @@ document.querySelectorAll('[data-main-view]').forEach(button=>button.addEventLis
   if(history)loadResearchHistory();
 }));
 document.querySelector('#refresh-history').addEventListener('click',loadResearchHistory);
+document.querySelector('#history-search-button').addEventListener('click',loadResearchHistory);
+document.querySelector('#history-query').addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();loadResearchHistory();}});
+document.querySelector('#history-advanced-toggle').addEventListener('click',event=>{
+  const panel=document.querySelector('#history-advanced-panel'),open=panel.hidden;
+  panel.hidden=!open;event.currentTarget.setAttribute('aria-expanded',String(open));
+});
+document.querySelectorAll('#history-advanced-panel input').forEach(input=>input.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();loadResearchHistory();}}));
+document.querySelectorAll('#history-advanced-panel input').forEach(input=>input.addEventListener('input',()=>{clearTimeout(historySearchTimer);historySearchTimer=setTimeout(loadResearchHistory,250);}));
 window.addEventListener('pagehide',()=>{
   if(browserSessionHeartbeat)clearInterval(browserSessionHeartbeat);
   if(controllerHeartbeat)clearInterval(controllerHeartbeat);
@@ -289,7 +350,10 @@ async function boot(){
   await registerControllerSession();
   if(await refreshServerState()){
     await registerBrowserSession();
-    await initialize();
+    const params=new URLSearchParams(location.search),researchId=params.get('research');
+    await initialize({skipSearch:Boolean(researchId)||params.get('view')==='history'});
+    if(researchId)await loadResearchRecordPage(researchId);
+    else if(params.get('view')==='history')document.querySelector('[data-main-view="history"]').click();
   }else{
     statusText.textContent='검색 서버 꺼짐';statusDot.className='status-dot bad';
     renderCases('검색 서버를 켜면 법제처 자료를 조회할 수 있습니다.');
