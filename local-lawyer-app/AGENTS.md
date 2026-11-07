@@ -26,4 +26,6 @@
    - 법제처 신청 항목 변경이나 자료 추가: [API 신청 자료 목록](docs/moleg-api-catalog.md)
 3. 여러 영역에 걸친 변경은 해당 문서를 모두 읽습니다. 관계없는 세부 문서는 읽지 않습니다.
 
-검색 API를 사용할 때 먼저 `http://localhost:4173/api/status`를 확인합니다. 서버가 꺼져 있으면 이 프로젝트 폴더에서 `node server.js --no-browser`로 시작하고, 시작 사실을 사용자에게 알립니다. 관리 화면(4174)과 검색 API(4173)는 별도 프로세스입니다.
+Codex에는 로컬 변호사 MCP 서버가 `local-lawyer` 이름으로 연결되어 있습니다. 법률 리서치에서는 MCP의 `search_cases`, `search_laws`, `get_case`, `get_law` 도구를 우선 사용하고, 답변을 마무리하기 전에 반드시 `save_research_answer`를 호출합니다. 저장 도구가 성공을 반환하지 않으면 기록됐다고 말하지 않습니다. API를 직접 호출하는 경우에도 같은 확인 절차를 따릅니다.
+
+검색 API를 직접 사용할 때는 먼저 `http://localhost:4173/api/status`를 확인합니다. 서버가 꺼져 있으면 이 프로젝트 폴더에서 `node server.js --no-browser`로 시작하고, 시작 사실을 사용자에게 알립니다. 관리 화면(4174)과 검색 서버(4173)는 별도 프로세스입니다.
