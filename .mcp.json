@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "local-lawyer": {
+      "command": "node",
+      "args": ["local-lawyer-app/mcp-server.js"]
+    }
+  }
+}

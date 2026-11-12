@@ -43,7 +43,7 @@ function renderSearchHistoryResults(items,searchActive,totalCount=items.length){
   if(!searchActive)return;
   document.querySelector('#search-history-count').textContent=`${totalCount}건${totalCount>items.length?` · 최근 ${items.length}건 표시`:''}`;
   if(!items.length){list.innerHTML='<div class="case-empty">검색 조건에 맞는 질문·답변 기록이 없습니다.</div>';return;}
-  list.innerHTML=items.map(item=>`<article class="history-card"><button type="button" class="history-open" data-history-id="${esc(item.id)}"><span class="history-date">${esc(new Date(item.createdAt).toLocaleString('ko-KR'))}${item.updatedAt?` · 갱신 ${esc(new Date(item.updatedAt).toLocaleDateString('ko-KR'))}`:''}</span><strong>${esc(item.title||'제목 미입력')}</strong><span class="history-preview">${esc(item.answerPreview||String(item.answer||'').replace(/\s+/g,' ').slice(0,190))}</span><span class="history-card-meta">법령 ${item.statutesCount??item.statutes?.length??0} · 판례 ${item.casesCount??item.cases?.length??0} · 뉴스 ${item.newsCount??0}<span>자세히 보기 →</span></span></button><button type="button" class="history-delete" data-delete-history="${esc(item.id)}" aria-label="이 질문·답변 기록 삭제">삭제</button></article>`).join('');
+  list.innerHTML=items.map(item=>`<article class="history-card"><button type="button" class="history-open" data-history-id="${esc(item.id)}"><span class="history-date">${esc(new Date(item.createdAt).toLocaleString('ko-KR'))}${item.updatedAt?` · 갱신 ${esc(new Date(item.updatedAt).toLocaleDateString('ko-KR'))}`:''}</span><strong>${fraudTag(item.fraudLevel)}${esc(item.title||'제목 미입력')}</strong><span class="history-preview">${esc(item.answerPreview||String(item.answer||'').replace(/\s+/g,' ').slice(0,190))}</span><span class="history-card-meta">법령 ${item.statutesCount??item.statutes?.length??0} · 판례 ${item.casesCount??item.cases?.length??0} · 뉴스 ${item.newsCount??0}<span>자세히 보기 →</span></span></button><button type="button" class="history-delete" data-delete-history="${esc(item.id)}" aria-label="이 질문·답변 기록 삭제">삭제</button></article>`).join('');
   list.querySelectorAll('[data-history-id]').forEach(button=>button.addEventListener('click',()=>openResearchRecord(items.find(item=>item.id===button.dataset.historyId))));
   list.querySelectorAll('[data-delete-history]').forEach(button=>button.addEventListener('click',()=>deleteResearchRecord(button.dataset.deleteHistory,button)));
 }
@@ -64,7 +64,7 @@ function renderResearchHistory(){
   const items=historyItems;
   document.querySelector('#history-count').textContent=`${historyTotal}건${historyTotal>items.length?` · 최근 ${items.length}건 표시`:''}`;
   if(!items.length){list.innerHTML=historyTotal?'<div class="case-empty">검색 조건에 맞는 질문·답변 기록이 없습니다.</div>':'<div class="case-empty">저장된 질문·답변이 아직 없습니다. Codex에서 법률 리서치 답변을 받으면 이곳에 기록됩니다.</div>';return;}
-  list.innerHTML=items.map(item=>`<article class="history-card"><button type="button" class="history-open" data-history-id="${esc(item.id)}"><span class="history-date">${esc(new Date(item.createdAt).toLocaleString('ko-KR'))}${item.updatedAt?` · 갱신 ${esc(new Date(item.updatedAt).toLocaleDateString('ko-KR'))}`:''}</span><strong>${esc(item.title||'제목 미입력')}</strong><span class="history-preview">${esc(item.answerPreview||'')}</span><span class="history-card-meta">법령 ${item.statutesCount??0} · 판례 ${item.casesCount??0} · 뉴스 ${item.newsCount??0}<span>자세히 보기 →</span></span></button><button type="button" class="history-delete" data-delete-history="${esc(item.id)}" aria-label="이 질문·답변 기록 삭제">삭제</button></article>`).join('');
+  list.innerHTML=items.map(item=>`<article class="history-card"><button type="button" class="history-open" data-history-id="${esc(item.id)}"><span class="history-date">${esc(new Date(item.createdAt).toLocaleString('ko-KR'))}${item.updatedAt?` · 갱신 ${esc(new Date(item.updatedAt).toLocaleDateString('ko-KR'))}`:''}</span><strong>${fraudTag(item.fraudLevel)}${esc(item.title||'제목 미입력')}</strong><span class="history-preview">${esc(item.answerPreview||'')}</span><span class="history-card-meta">법령 ${item.statutesCount??0} · 판례 ${item.casesCount??0} · 뉴스 ${item.newsCount??0}<span>자세히 보기 →</span></span></button><button type="button" class="history-delete" data-delete-history="${esc(item.id)}" aria-label="이 질문·답변 기록 삭제">삭제</button></article>`).join('');
   list.querySelectorAll('[data-history-id]').forEach(button=>button.addEventListener('click',()=>openResearchRecord(items.find(item=>item.id===button.dataset.historyId))));
   list.querySelectorAll('[data-delete-history]').forEach(button=>button.addEventListener('click',()=>deleteResearchRecord(button.dataset.deleteHistory,button)));
 }
@@ -94,7 +94,7 @@ async function loadResearchRecordPage(id){
     const response=await fetch(`/api/research-history/${encodeURIComponent(id)}`),item=await response.json();
     if(!response.ok)throw new Error(item.error||'기록을 불러오지 못했습니다.');
     document.title=`${String(item.title||'제목 미입력').slice(0,60)} — 로컬 변호사`;
-    document.querySelector('#record-title').textContent=item.title||'제목 미입력';
+    document.querySelector('#record-title').innerHTML=`${fraudTag(item.fraudLevel)}${esc(item.title||'제목 미입력')}`;
     document.querySelector('#record-date').textContent=`등록 ${new Date(item.createdAt).toLocaleString('ko-KR')}${item.updatedAt?` · 갱신 ${new Date(item.updatedAt).toLocaleString('ko-KR')} (${item.updateReason||'근거 보강'})`:''}`;
   const laws=(item.statutes||[]).length?`<section class="history-source-group"><h3>근거 법령</h3>${item.statutes.map(law=>`<article class="history-source"><h4>${esc([law.name,law.article].filter(Boolean).join(' · ')||'법령')}</h4>${law.excerpt?`<blockquote>${richText(law.excerpt)}</blockquote>`:''}${law.sourceUrl?`<a href="${esc(law.sourceUrl)}" target="_blank" rel="noreferrer">${sourceLinkLabel(law.sourceUrl,'법령')}</a>`:''}</article>`).join('')}</section>`:'';
   const precedents=(item.cases||[]).length?`<section class="history-source-group"><h3>관련 판례</h3>${item.cases.map(precedent=>`<article class="history-source"><h4>${esc(precedent.title||'판례')}</h4><div class="history-case-meta">${esc([precedent.court,precedent.number,precedent.date].filter(Boolean).join(' · '))}</div>${precedent.holding?`<p>${richText(precedent.holding)}</p>`:''}${precedent.sourceUrl?`<a href="${esc(precedent.sourceUrl)}" target="_blank" rel="noreferrer">${sourceLinkLabel(precedent.sourceUrl,'판례')}</a>`:''}</article>`).join('')}</section>`:'';
@@ -102,6 +102,45 @@ async function loadResearchRecordPage(id){
   const variants=(item.questionVariants||[]).length?`<section class="history-source-group"><h3>이어진 질문</h3>${item.questionVariants.map(question=>`<p>${richText(question)}</p>`).join('')}</section>`:'';
     detail.innerHTML=`<section class="record-answer"><h2>질문</h2><div>${richText(item.question)}</div></section>${variants}<section class="record-answer"><h2>답변</h2><div>${richText(item.answer)}</div></section>${laws}${precedents}${news}`;
   }catch(error){detail.innerHTML=`<div class="case-empty">${esc(error.message)}</div>`;}
+}
+const FRAUD_LABEL={high:'사기 가능성 매우 높음',suspect:'사기 의심',caution:'주의 필요',low:'사기 가능성 낮음',unknown:'판단 불가'};
+const FRAUD_EXAMPLES=[
+  ['기관 사칭 전화','검찰 수사관이라는 사람이 전화해서 제 명의가 대포통장에 도용됐다며 안전계좌로 돈을 옮기라고 합니다. 가족에게도 알리지 말라고 했어요.'],
+  ['투자 리딩방','오픈채팅 리딩방에서 교수님이 알려준 투자 앱에 500만원을 넣었고 수익이 3배가 됐다고 나옵니다. 그런데 출금하려면 세금 20%를 먼저 입금하라고 합니다.'],
+  ['지인에게 빌려준 돈','친구가 사업 자금이 급하다며 한 달 뒤에 갚겠다고 해서 2천만원을 빌려줬는데 1년째 안 갚고 있습니다. 알고 보니 빌릴 당시 이미 빚이 많았다고 합니다.']
+];
+function fraudTag(level){return FRAUD_LABEL[level]?`<span class="fraud-tag lv-${esc(level)}">${esc(FRAUD_LABEL[level])}</span>`:'';}
+const fraudList=items=>`<ul>${items.map(item=>`<li>${esc(item)}</li>`).join('')}</ul>`;
+document.querySelector('#fraud-examples').innerHTML=FRAUD_EXAMPLES.map(([label],index)=>`<button type="button" class="fraud-chip" data-fraud-example="${index}">${esc(label)}</button>`).join('');
+document.querySelectorAll('[data-fraud-example]').forEach(button=>button.addEventListener('click',()=>{const box=document.querySelector('#fraud-text');box.value=FRAUD_EXAMPLES[Number(button.dataset.fraudExample)][1];box.focus();}));
+document.querySelector('#fraud-form').addEventListener('submit',async event=>{
+  event.preventDefault();
+  const text=document.querySelector('#fraud-text').value.trim(),out=document.querySelector('#fraud-result'),button=event.submitter;
+  if(text.length<15){out.innerHTML='<div class="case-empty">상황을 조금 더 자세히 적어 주세요.</div>';return;}
+  button.disabled=true;out.innerHTML='<div class="case-empty">수법 사전을 대조하고 관련 판례를 찾는 중…</div>';
+  try{
+    const response=await fetch('/api/fraud/evidence',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,excerptChars:0})}),data=await response.json();
+    if(!response.ok)throw new Error(data.error||'점검하지 못했습니다.');
+    const quick=data.quickCheck;
+    out.innerHTML=`<section class="fraud-box lv-${esc(quick.level)}">${fraudTag(quick.level)}${quick.score===null?'':`<span class="fraud-score">${esc(quick.score)}점</span>`}<h2>${esc(quick.headline)}</h2><p>키워드 일치만으로 계산한 참고값입니다. 키워드가 없다고 안전하다는 뜻은 아닙니다.</p></section>`
+      +(data.matchedSignals.length?`<section class="history-source-group"><h3>발견된 위험 신호</h3>${fraudList(data.matchedSignals.map(signal=>signal.label))}</section>`:'')
+      +data.matchedTypes.map(type=>`<section class="history-source-group"><h3>닮은 수법: ${esc(type.name)}</h3><p>${esc(type.summary)}</p><h4>확인할 점</h4>${fraudList(type.redFlags)}<h4>지금 할 일</h4>${fraudList(type.actions)}</section>`).join('')
+      +`<section class="history-source-group"><h3>관련 판례</h3>${data.notice?`<p>${esc(data.notice)}</p>`:''}${data.searches.length?`<p class="fraud-note">${data.searches.map(entry=>`"${esc(entry.q)}" ${entry.total}건`).join(' · ')} 에서 후보 ${data.candidateCount}건 중 ${data.cases.length}건</p>`:''}${data.cases.map(item=>`<article class="history-card"><button type="button" class="history-open" data-fraud-case="${esc(item.id)}"><strong>${esc(item.title)}</strong><span class="history-preview">${esc([item.court,item.date,item.number].filter(Boolean).join(' · '))}</span></button></article>`).join('')}</section>`
+      +`<section class="history-source-group"><h3>급할 때</h3><p>${data.emergency.map(item=>`${esc(item.label)} <b>${esc(item.contact)}</b>`).join(' · ')}</p></section>`;
+    out.querySelectorAll('[data-fraud-case]').forEach(item=>item.addEventListener('click',()=>openDocument(item.dataset.fraudCase)));
+  }catch(error){out.innerHTML=`<div class="case-empty">${esc(error.message)}</div>`;}
+  finally{button.disabled=false;}
+});
+async function loadFraudPatterns(){
+  const list=document.querySelector('#patterns-list');
+  if(list.dataset.loaded)return;
+  try{
+    const response=await fetch('/api/fraud/patterns'),data=await response.json();
+    if(!response.ok)throw new Error(data.error||'수법 사전을 불러오지 못했습니다.');
+    list.innerHTML=`<section class="history-source-group"><h3>수법과 상관없이 나타나는 위험 신호</h3>${fraudList(data.universalSignals.map(signal=>signal.label))}</section>`
+      +data.types.map(type=>`<section class="history-source-group"><h3>${esc(type.name)}</h3><p>${esc(type.summary)}</p><h4>위험 신호</h4>${fraudList(type.redFlags)}<h4>대응</h4>${fraudList(type.actions)}</section>`).join('');
+    list.dataset.loaded='1';
+  }catch(error){list.innerHTML=`<div class="case-empty">${esc(error.message)}</div>`;}
 }
 function showToast(message){const toast=document.querySelector('#toast');toast.textContent=message;toast.classList.add('show');setTimeout(()=>toast.classList.remove('show'),3500);}
 function formatCaseText(value){
@@ -330,14 +369,14 @@ async function setServer(action){
 document.querySelector('#start-server').addEventListener('click',()=>setServer('start'));
 document.querySelector('#stop-server').addEventListener('click',()=>setServer('stop'));
 document.querySelectorAll('[data-main-view]').forEach(button=>button.addEventListener('click',()=>{
-  const history=button.dataset.mainView==='history';
+  const view=button.dataset.mainView;
   document.querySelectorAll('[data-main-view]').forEach(tab=>tab.classList.toggle('selected',tab===button));
-  document.querySelector('#search-view').hidden=history;
-  document.querySelector('#history-view').hidden=!history;
+  for(const name of ['search','fraud','patterns','history'])document.querySelector(`#${name}-view`).hidden=name!==view;
   const url=new URL(location.href);
-  if(history)url.searchParams.set('view','history');else url.searchParams.delete('view');
+  if(view!=='search')url.searchParams.set('view',view);else url.searchParams.delete('view');
   window.history.replaceState({},'',`${url.pathname}${url.search}${url.hash}`);
-  if(history)loadResearchHistory();
+  if(view==='history')loadResearchHistory();
+  if(view==='patterns')loadFraudPatterns();
 }));
 document.querySelector('#refresh-history').addEventListener('click',loadResearchHistory);
 document.querySelector('#history-search-button').addEventListener('click',loadResearchHistory);
@@ -370,9 +409,10 @@ async function boot(){
   if(await refreshServerState()){
     await registerBrowserSession();
     const params=new URLSearchParams(location.search),researchId=params.get('research');
-    await initialize({skipSearch:Boolean(researchId)||params.get('view')==='history'});
+    const extraView=['history','fraud','patterns'].includes(params.get('view'))?params.get('view'):'';
+    await initialize({skipSearch:Boolean(researchId)||Boolean(extraView)});
     if(researchId)await loadResearchRecordPage(researchId);
-    else if(params.get('view')==='history')document.querySelector('[data-main-view="history"]').click();
+    else if(extraView)document.querySelector(`[data-main-view="${extraView}"]`).click();
   }else{
     statusText.textContent='검색 서버 꺼짐';statusDot.className='status-dot bad';
     renderCases('검색 서버를 켜면 법제처 자료를 조회할 수 있습니다.');
