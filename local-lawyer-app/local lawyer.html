@@ -40,7 +40,15 @@
           <select id="search-scope" aria-label="검색 범위"><option value="2">본문</option><option value="1">판례 제목</option></select>
           <button class="search-button" type="submit">검색 <span>→</span></button>
         </form>
-        <div class="search-tools"><button class="advanced-toggle" id="advanced-toggle" type="button" aria-expanded="false" aria-controls="advanced-panel">고급검색 <span>⌄</span></button><p>논리 검색: AND / &nbsp; OR / | &nbsp; NOT / ! &nbsp;·&nbsp; 괄호 지원</p></div>
+        <div class="search-tools"><button class="advanced-toggle" id="advanced-toggle" type="button" aria-expanded="false" aria-controls="advanced-panel">고급검색 <span>⌄</span></button><p>논리 검색: AND / &nbsp; OR / | &nbsp; NOT / ! &nbsp;·&nbsp; 괄호 지원</p></div><details class="syntax-help"><summary>? 검색 도움말</summary><div class="syntax-body"><table><thead><tr><th>쓰는 법</th><th>뜻</th><th>예</th></tr></thead><tbody><tr><td><code>띄어쓰기</code></td><td>단어가 모두 들어간 자료(AND)</td><td><code>전세 사기</code></td></tr><tr><td><code>AND 또는 &amp;</code></td><td>모두 포함</td><td><code>보증금 AND 기망</code></td></tr><tr><td><code>OR 또는 |</code></td><td>하나 이상 포함</td><td><code>전세사기 | 깡통전세</code></td></tr><tr><td><code>NOT 또는 !</code></td><td>이 단어가 있으면 제외</td><td><code>사기 NOT 보이스피싱</code></td></tr><tr><td><code>( )</code></td><td>조건 묶기</td><td><code>(전세 | 임대차) 보증금 !경매</code></td></tr><tr><td><code>"따옴표"</code></td><td>띄어쓰기까지 그대로 일치</td><td><code>"보증금 반환"</code></td></tr></tbody></table>
+<h4>꼭 알아 둘 점</h4><ul>
+<li>AND·OR·NOT은 <b>대문자</b>로 씁니다. 기호(&amp; | !)를 써도 됩니다.</li>
+<li>NOT은 OR 안에서 쓸 수 없습니다. <code>(전세 | !경매)</code>는 안 되고 <code>(전세 | 임대차) !경매</code>처럼 씁니다.</li>
+<li>연산자 없이 띄어쓰기만 쓰면 법제처 검색에 그대로 넘깁니다. 연산자나 괄호를 쓰면 검색어마다 최대 100건을 받아 이 프로그램이 조합하므로, 오래된 판례가 빠질 수 있고 다음 페이지가 없습니다. 이때는 선고 기간을 좁히세요.</li>
+<li><b>제목</b>은 사건명만, <b>본문</b>은 판결문 전체에서 찾습니다. 본문 검색은 사건명·판시사항에 검색어가 있는 판례를 위로 올립니다.</li>
+<li>고급검색의 <b>모두 포함 / 하나 이상 포함 / 제외</b> 칸은 쉼표로 단어를 나눕니다. 검색창 조건과 AND로 합쳐집니다.</li>
+<li>논리 검색은 판례와 수법 사전에 적용됩니다. 법령은 법령명 또는 법령 본문 단순 검색입니다.</li>
+<li>판결문에 실제로 쓰이는 명사 2~3개가 잘 걸립니다. 예: <code>계약 당시 기망</code>, <code>보증금 돌려막기</code>.</li></ul></div></details>
         <div class="advanced-panel" id="advanced-panel" hidden>
           <div class="advanced-grid">
             <label>자료종류<select id="resource-kind"><option value="cases">판례</option><option value="laws">법령</option><option value="patterns">수법 사전</option></select></label>
@@ -74,7 +82,7 @@
 
       <section id="history-view" class="history-view" hidden aria-label="질문과 답변 기록">
         <div class="intro"><div class="eyebrow"><span></span>RESEARCH HISTORY</div><h1>질문·답변 기록</h1><p>AI가 조사한 질문과 답변, 근거 법령, 판례를 확인합니다.</p></div>
-        <details class="how-to" open><summary>사용 방법</summary><ol><li>Claude Code 또는 Codex(GPT)에서 이 폴더(<code>local lawyer</code>)를 엽니다. 처음 한 번은 <code>local-lawyer</code> 도구를 쓰도록 승인합니다.</li><li>평소처럼 질문합니다. 예: “전세 보증금을 못 돌려받고 있는데 사기인가요?”</li><li>AI가 이 프로그램으로 판례와 법령을 직접 찾아 읽고 답합니다. 답변은 이 <b>질문·답변 기록</b>에 자동으로 저장됩니다.</li></ol><p>답변에 검토 범위(검색 건수·검토한 자료)가 없으면 AI가 도구를 쓰지 않은 것입니다. “로컬 변호사로 찾아서 답해줘”라고 다시 요청하세요.</p><p>화면의 법률 자료 검색은 자료를 직접 찾아볼 때 씁니다. ChatGPT나 claude.ai 같은 웹 채팅은 내 컴퓨터 폴더를 읽을 수 없어 이 방식으로는 쓸 수 없습니다.</p></details>
+        <details class="how-to" open><summary>사용 방법</summary><ol><li><b>준비</b>: <code>local-lawyer.exe</code>를 실행하고 <b>API 설정</b>에 법제처 OC 인증값을 저장합니다(<a href="https://open.law.go.kr/LSO/usrJoin.do" target="_blank" rel="noopener">법제처 공동활용</a>에서 가입 후 판례·현행법령 목록/본문 JSON 사용 승인).</li><li>Claude Code 또는 Codex(GPT)에서 이 폴더(<code>local lawyer</code>)를 엽니다. 처음 한 번은 <code>local-lawyer</code> 도구를 쓰도록 승인합니다.</li><li>평소처럼 질문합니다. 예: “전세 보증금을 못 돌려받고 있는데 사기인가요?”</li><li>AI가 이 프로그램으로 판례와 법령을 직접 찾아 읽고 답합니다. 답변은 이 <b>질문·답변 기록</b>에 자동으로 저장됩니다.</li></ol><p>답변에 검토 범위(검색 건수·검토한 자료)가 없으면 AI가 도구를 쓰지 않은 것입니다. “로컬 변호사로 찾아서 답해줘”라고 다시 요청하세요.</p><p>화면의 법률 자료 검색은 자료를 직접 찾아볼 때 씁니다. ChatGPT나 claude.ai 같은 웹 채팅은 내 컴퓨터 폴더를 읽을 수 없어 이 방식으로는 쓸 수 없습니다.</p></details>
         <div class="history-search" role="search">
           <div class="history-search-main"><span aria-hidden="true">⌕</span><input id="history-query" type="search" placeholder="저장된 질문과 답변에서 검색" aria-label="저장된 질문과 답변 검색"><button id="history-search-button" type="button">검색</button></div>
           <div class="history-search-tools"><button id="history-advanced-toggle" type="button" aria-expanded="false" aria-controls="history-advanced-panel">고급검색 <span>⌄</span></button><p>질문·답변 내용에서 AND / OR / NOT 검색</p></div>
