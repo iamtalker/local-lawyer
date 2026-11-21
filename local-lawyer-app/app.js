@@ -20,6 +20,7 @@ const statusText=document.querySelector('#api-status');
 const statusDot=document.querySelector('.top-status .status-dot');
 const settingsDialog=document.querySelector('#settings-dialog');
 const caseDialog=document.querySelector('#case-dialog');
+const searchHelpDialog=document.querySelector('#search-help-dialog');
 
 function esc(value){return String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));}
 function richText(value){
@@ -64,7 +65,7 @@ function renderResearchHistory(){
   const list=document.querySelector('#history-list');
   const items=historyItems;
   document.querySelector('#history-count').textContent=`${historyTotal}건${historyTotal>items.length?` · 최근 ${items.length}건 표시`:''}`;
-  if(!items.length){list.innerHTML=historyTotal?'<div class="case-empty">검색 조건에 맞는 질문·답변 기록이 없습니다.</div>':'<div class="case-empty">저장된 질문·답변이 아직 없습니다. Codex에서 법률 리서치 답변을 받으면 이곳에 기록됩니다.</div>';return;}
+  if(!items.length){list.innerHTML=historyTotal?'<div class="case-empty">검색 조건에 맞는 질문·답변 기록이 없습니다.</div>':'<div class="case-empty">저장된 질문·답변이 아직 없습니다. 처음이라면 <button class="inline-link" type="button" data-main-view-link="how-to">사용 방법</button> 탭을 보세요.</div>';list.querySelector('[data-main-view-link]')?.addEventListener('click',()=>selectMainView('how-to'));return;}
   list.innerHTML=items.map(item=>`<article class="history-card"><button type="button" class="history-open" data-history-id="${esc(item.id)}"><span class="history-date">${esc(new Date(item.createdAt).toLocaleString('ko-KR'))}${item.updatedAt?` · 갱신 ${esc(new Date(item.updatedAt).toLocaleDateString('ko-KR'))}`:''}</span><strong>${fraudTag(item.fraudLevel)}${esc(item.title||'제목 미입력')}</strong><span class="history-preview">${esc(item.answerPreview||'')}</span><span class="history-card-meta">법령 ${item.statutesCount??0} · 판례 ${item.casesCount??0} · 뉴스 ${item.newsCount??0}<span>자세히 보기 →</span></span></button><button type="button" class="history-delete" data-delete-history="${esc(item.id)}" aria-label="이 질문·답변 기록 삭제">삭제</button></article>`).join('');
   list.querySelectorAll('[data-history-id]').forEach(button=>button.addEventListener('click',()=>openResearchRecord(items.find(item=>item.id===button.dataset.historyId))));
   list.querySelectorAll('[data-delete-history]').forEach(button=>button.addEventListener('click',()=>deleteResearchRecord(button.dataset.deleteHistory,button)));
@@ -89,7 +90,7 @@ function openResearchRecord(item){
 }
 async function loadResearchRecordPage(id){
   const detail=document.querySelector('#record-detail');
-  document.querySelector('#search-view').hidden=true;document.querySelector('#history-view').hidden=true;document.querySelector('#record-view').hidden=false;document.querySelector('.main-nav').hidden=true;
+  document.querySelector('#search-view').hidden=true;document.querySelector('#history-view').hidden=true;document.querySelector('#how-to-view').hidden=true;document.querySelector('#record-view').hidden=false;document.querySelector('.main-nav').hidden=true;
   detail.innerHTML='<div class="case-empty">기록을 불러오고 있습니다.</div>';
   try{
     const response=await fetch(`/api/research-history/${encodeURIComponent(id)}`),item=await response.json();
@@ -245,6 +246,7 @@ document.querySelector('#advanced-back').addEventListener('click',()=>{for(const
 document.querySelector('#advanced-reset').addEventListener('click',()=>{for(const id of ['resource-kind','search-scope','case-type','law-type','advanced-all','advanced-any','advanced-exclude','from-date','to-date'])document.querySelector(`#${id}`).value=id==='resource-kind'?'all':id==='search-scope'?'2':'';document.querySelector('#resource-kind').dispatchEvent(new Event('change'));});
 document.querySelector('#advanced-submit').addEventListener('click',()=>document.querySelector('#search-form').requestSubmit());
 document.querySelector('#open-settings').addEventListener('click',()=>{document.querySelector('#settings-feedback').textContent='';settingsDialog.showModal();});
+document.querySelectorAll('[data-open-search-help]').forEach(button=>button.addEventListener('click',()=>searchHelpDialog.showModal()));
 document.querySelector('#toggle-oc').addEventListener('click',event=>{
   const field=document.querySelector('#oc-value');field.type=field.type==='password'?'text':'password';event.currentTarget.textContent=field.type==='password'?'표시':'숨기기';
 });
@@ -359,15 +361,17 @@ async function setServer(action){
 }
 document.querySelector('#start-server').addEventListener('click',()=>setServer('start'));
 document.querySelector('#stop-server').addEventListener('click',()=>setServer('stop'));
-document.querySelectorAll('[data-main-view]').forEach(button=>button.addEventListener('click',()=>{
-  const view=button.dataset.mainView;
-  document.querySelectorAll('[data-main-view]').forEach(tab=>tab.classList.toggle('selected',tab===button));
-  for(const name of ['search','history'])document.querySelector(`#${name}-view`).hidden=name!==view;
+function selectMainView(view){
+  document.querySelectorAll('[data-main-view]').forEach(tab=>tab.classList.toggle('selected',tab.dataset.mainView===view));
+  for(const name of ['search','history','how-to'])document.querySelector(`#${name}-view`).hidden=name!==view;
   const url=new URL(location.href);
   if(view!=='search')url.searchParams.set('view',view);else url.searchParams.delete('view');
   window.history.replaceState({},'',`${url.pathname}${url.search}${url.hash}`);
   if(view==='history')loadResearchHistory();
-}));
+}
+document.querySelectorAll('[data-main-view]').forEach(button=>button.addEventListener('click',()=>selectMainView(button.dataset.mainView)));
+document.querySelectorAll('[data-main-view-link]').forEach(button=>button.addEventListener('click',()=>selectMainView(button.dataset.mainViewLink)));
+document.querySelectorAll('[data-open-settings]').forEach(button=>button.addEventListener('click',()=>{document.querySelector('#settings-feedback').textContent='';settingsDialog.showModal();}));
 document.querySelector('#refresh-history').addEventListener('click',loadResearchHistory);
 document.querySelector('#history-search-button').addEventListener('click',loadResearchHistory);
 document.querySelector('#history-query').addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();loadResearchHistory();}});
@@ -399,10 +403,13 @@ async function boot(){
   if(await refreshServerState()){
     await registerBrowserSession();
     const params=new URLSearchParams(location.search),researchId=params.get('research');
-    const extraView=params.get('view')==='history'?'history':'';
+    const extraView=['history','how-to'].includes(params.get('view'))?params.get('view'):'';
     await initialize({skipSearch:Boolean(researchId)||Boolean(extraView)});
     if(researchId)await loadResearchRecordPage(researchId);
-    else if(extraView)document.querySelector(`[data-main-view="${extraView}"]`).click();
+    else if(extraView)selectMainView(extraView);
+    else if(!apiConfigured){
+      try{const response=await fetch('/api/research-history?limit=1');const data=await response.json();if(response.ok&&(data.total||0)===0)selectMainView('how-to');}catch{}
+    }
   }else{
     statusText.textContent='검색 서버 꺼짐';statusDot.className='status-dot bad';
     renderCases('검색 서버를 켜면 법제처 자료를 조회할 수 있습니다.');
