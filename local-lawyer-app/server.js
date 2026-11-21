@@ -530,25 +530,29 @@ async function searchBoolean(expression, from, to, scope, display=100) {
   const positiveTerms=[...collectPositiveTerms(ast)];
   if(!positiveTerms.length) throw new Error('NOT 조건만으로는 검색할 수 없습니다. 포함할 검색어도 입력해 주세요.');
   const termRows=new Map();
+  const titleTermRows=new Map(),bodyTermRows=new Map();
   for(let index=0;index<terms.length;index++) {
     const term=terms[index];
-    const data=await requestLawApi(oc,{query:term,page:1,from,to,scope});
-    const rows=findRows(data).map(normalize).filter(row=>row.id);
+    const scopes=scope===3?[1,2]:[scope];
+    const responses=await Promise.all(scopes.map(value=>requestLawApi(oc,{query:term,page:1,from,to,scope:value})));
+    const rowsByScope=responses.map(data=>findRows(data).map(normalize).filter(row=>row.id));
+    if(scope===3){titleTermRows.set(term,new Map(rowsByScope[0].map(row=>[row.id,row])));bodyTermRows.set(term,new Map(rowsByScope[1].map(row=>[row.id,row])));}
+    const rows=scope===3?[...new Map(rowsByScope.flatMap(group=>group.map(row=>[row.id,row]))).values()]:rowsByScope[0];
     termRows.set(term,new Map(rows.map(row=>[row.id,row])));
     if(index<terms.length-1) await new Promise(resolve=>setTimeout(resolve,250));
   }
-  const candidateIds=new Set();
-  for(const term of positiveTerms) for(const id of termRows.get(term).keys()) candidateIds.add(id);
-  const matching=[];
-  for(const id of candidateIds) {
-    const hits=new Set(terms.filter(term=>termRows.get(term).has(id)));
-    if(evaluateExpression(rpn,hits)) {
-      const firstTerm=terms.find(term=>termRows.get(term).has(id));
-      matching.push(termRows.get(firstTerm).get(id));
-    }
-  }
-  matching.sort((a,b)=>String(b.date).localeCompare(String(a.date)));
-  return {items:matching.slice(0,display),total:matching.length>display?null:matching.length,page:1,pageSize:display,hasMore:false,truncated:matching.length>display,query:expression,logicSearch:true};
+  const evaluateRows=rowsByTerm=>{
+    const candidateIds=new Set();
+    for(const term of positiveTerms)for(const id of rowsByTerm.get(term).keys())candidateIds.add(id);
+    const matching=[];
+    for(const id of candidateIds){const hits=new Set(terms.filter(term=>rowsByTerm.get(term).has(id)));if(evaluateExpression(rpn,hits)){const firstTerm=terms.find(term=>rowsByTerm.get(term).has(id));matching.push(rowsByTerm.get(firstTerm).get(id));}}
+    return matching;
+  };
+  const matching=scope===3?evaluateRows(titleTermRows):evaluateRows(termRows);
+  const bodyMatching=scope===3?evaluateRows(bodyTermRows):[];
+  const unique=scope===3?[...new Map([...matching,...bodyMatching].map(row=>[row.id,row])).values()]:matching;
+  unique.sort((a,b)=>(scope===3?Number(matching.some(row=>row.id===b.id))-Number(matching.some(row=>row.id===a.id)):0)||String(b.date).localeCompare(String(a.date)));
+  return {items:unique.slice(0,display),total:unique.length>display?null:unique.length,...(scope===3?{scopeCounts:{title:matching.length,body:bodyMatching.length,unique:unique.length}}:{}),page:1,pageSize:display,hasMore:false,truncated:unique.length>display,query:expression,logicSearch:true};
 }
 async function handleApi(req,res,url) {
   if(url.pathname==='/api/control/shutdown' && req.method==='POST') {
@@ -637,8 +641,8 @@ async function handleApi(req,res,url) {
   }
   if(url.pathname==='/api/fraud/patterns' && req.method==='GET') {
     const data=fraud.publicPatterns(),query=(url.searchParams.get('q')||'').trim(),scope=url.searchParams.get('scope')||'2';
-    if(!['1','2'].includes(scope))return send(res,400,{error:'검색 범위를 확인해 주세요.'});
-    if(query){try{const {rpn,terms}=parseExpression(query);data.types=data.types.filter(type=>{const searchable=(scope==='1'?[type.name]:[type.summary,...type.redFlags,...type.actions,...type.caseQueries]).join(' ').toLocaleLowerCase('ko-KR');return evaluateExpression(rpn,new Set(terms.filter(term=>searchable.includes(term.toLocaleLowerCase('ko-KR')))));});}catch(error){return send(res,400,{error:error.message||'논리 검색식을 확인해 주세요.'});}}
+    if(!['1','2','3'].includes(scope))return send(res,400,{error:'검색 범위를 확인해 주세요.'});
+    if(query){try{const {rpn,terms}=parseExpression(query);data.types=data.types.filter(type=>{const searchable=(scope==='1'?[type.name]:scope==='2'?[type.summary,...type.redFlags,...type.actions,...type.caseQueries]:[type.name,type.summary,...type.redFlags,...type.actions,...type.caseQueries]).join(' ').toLocaleLowerCase('ko-KR');return evaluateExpression(rpn,new Set(terms.filter(term=>searchable.includes(term.toLocaleLowerCase('ko-KR')))));});}catch(error){return send(res,400,{error:error.message||'논리 검색식을 확인해 주세요.'});}}
     return send(res,200,data);
   }
   if(url.pathname==='/api/fraud/evidence' && req.method==='POST') {
@@ -690,14 +694,18 @@ async function handleApi(req,res,url) {
     const query=(url.searchParams.get('q')||'').trim().slice(0,200);
     const scope=url.searchParams.get('scope')||'1';
     const lawType=(url.searchParams.get('lawType')||'').trim();
-    if(!['1','2'].includes(scope)) return send(res,400,{error:'검색 범위를 확인해 주세요.'});
+    if(!['1','2','3'].includes(scope)) return send(res,400,{error:'검색 범위를 확인해 주세요.'});
     const page=Math.max(1,Math.min(1000,Number(url.searchParams.get('page')||1)));
     const display=requestedDisplay(url);
     try {
-      const data=await requestLawApi(oc,{query,page,scope:Number(scope),target:'eflaw',display});
-      const rows=findRows(data,['law','Law','법령','lawList','LawList','eflaw','Eflaw']).map(normalizeLaw).filter(row=>row.id&&(!lawType||(lawType==='기타'? !['법률','대통령령','총리령','부령'].some(label=>row.lawType.includes(label)):row.lawType.includes(lawType))));
-      const count=Number(findValue(data,['totalCnt','총건수','totalCount'])||0);
-      const list={items:url.searchParams.get('compact')==='1'?rows.map(compactLaw):rows,total:count||null,page,pageSize:display,hasMore:count?page*display<count:rows.length===display,query};
+      const scopes=scope==='3'?[1,2]:[Number(scope)];
+      const responses=await Promise.all(scopes.map(value=>requestLawApi(oc,{query,page,scope:value,target:'eflaw',display})));
+      const rowsByScope=responses.map(data=>findRows(data,['law','Law','법령','lawList','LawList','eflaw','Eflaw']).map(normalizeLaw).filter(row=>row.id&&(!lawType||(lawType==='기타'? !['법률','대통령령','총리령','부령'].some(label=>row.lawType.includes(label)):row.lawType.includes(lawType)))));
+      const rows=scope==='3'?[...new Map(rowsByScope.flatMap(group=>group.map(row=>[row.id,row]))).values()]:rowsByScope[0];
+      const count=data=>Number(findValue(data,['totalCnt','총건수','totalCount'])||0);
+      const scopeCounts=scope==='3'?{title:count(responses[0]),body:count(responses[1]),unique:rows.length}:null;
+      const total=scopeCounts?null:count(responses[0]);
+      const list={items:url.searchParams.get('compact')==='1'?rows.map(compactLaw):rows,total:total||null,...(scopeCounts?{scopeCounts}:{}),page,pageSize:display,hasMore:scopeCounts?rows.length>=display:total?page*display<total:rows.length===display,query};
       return send(res,200,url.searchParams.get('compact')==='1'?list:{...list,collection:'current-laws',source:'법제처 국가법령정보센터 현행법령 Open API'});
     } catch(error) {
       const reason=error.name==='TimeoutError'?'법제처 법령 API 응답 시간이 초과되었습니다.':'법제처 법령 API 응답을 읽지 못했습니다. 현행법령 API 신청 상태를 확인해 주세요.';
@@ -736,7 +744,7 @@ async function handleApi(req,res,url) {
     const from=url.searchParams.get('from')||'',to=url.searchParams.get('to')||'';
     const scope=url.searchParams.get('scope')||'2';
     const caseType=(url.searchParams.get('caseType')||'').trim();
-    if(!['1','2'].includes(scope)) return send(res,400,{error:'검색 범위를 확인해 주세요.'});
+    if(!['1','2','3'].includes(scope)) return send(res,400,{error:'검색 범위를 확인해 주세요.'});
     if(Boolean(from)!==Boolean(to)) return send(res,400,{error:'기간 검색은 시작일과 종료일을 모두 입력해 주세요.'});
     if((from&&!validDate(from))||(to&&!validDate(to))||(from&&from>to)) return send(res,400,{error:'검색 기간을 확인해 주세요.'});
     const compact=url.searchParams.get('compact')==='1';
@@ -770,11 +778,15 @@ async function handleApi(req,res,url) {
       catch(error) { return send(res,400,{error:error.message||'논리 검색식을 확인해 주세요.'}); }
     }
     try {
-      const data=await requestLawApi(oc,{query,page,from,to,scope:Number(scope),display});
-      const rawRows=findRows(data).map(normalize).filter(row=>row.id),rows=rawRows.filter(row=>row.id&&(!caseType||row.type===caseType));
-      const count=parseCount(data),countInfo=caseType?{api:count,filtered:rows.length}:null;
+      const scopes=scope==='3'?[1,2]:[Number(scope)];
+      const responses=await Promise.all(scopes.map(value=>requestLawApi(oc,{query,page,from,to,scope:value,display})));
+      const rawByScope=responses.map(data=>findRows(data).map(normalize).filter(row=>row.id));
+      const rowsByScope=rawByScope.map(rows=>rows.filter(row=>!caseType||row.type===caseType));
+      const rows=scope==='3'?[...new Map(rowsByScope.flatMap(group=>group.map(row=>[row.id,row]))).values()]:rowsByScope[0];
+      const count=parseCount(responses[0]),countInfo=caseType?{api:count,filtered:rows.length}:null;
+      const scopeCounts=scope==='3'?{title:parseCount(responses[0]),body:parseCount(responses[1]),unique:rows.length}:null;
       if(scope==='2'&&query){const terms=query.toLocaleLowerCase('ko-KR').split(/\s+/).filter(Boolean);rows.sort((a,b)=>caseRelevance(b,terms)-caseRelevance(a,terms)||String(b.date).localeCompare(String(a.date)));}
-      const list={items:compact?rows.map(compactCase):rows,total:caseType?null:count||null,...(countInfo?{totalInfo:countInfo}:{}),page,pageSize:display,hasMore:count?page*display<count:rows.length===display,query};
+      const list={items:compact?rows.map(compactCase):rows,total:scopeCounts||caseType?null:count||null,...(scopeCounts?{scopeCounts}:{}),...(countInfo?{totalInfo:countInfo}:{}),page,pageSize:display,hasMore:scopeCounts?rows.length>=display:count?page*display<count:rows.length===display,query};
       return send(res,200,compact?list:{...list,source:'법제처 국가법령정보센터 Open API'});
     } catch(error) {
       const reason=error.name==='TimeoutError'?'법제처 API 응답 시간이 초과되었습니다.':'법제처 API 응답을 읽지 못했습니다. 인증값과 이용 신청 상태를 확인해 주세요.';

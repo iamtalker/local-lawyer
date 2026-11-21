@@ -39,7 +39,7 @@
           <div class="advanced-top-actions"><button class="advanced-back" id="advanced-back" type="button">기본 검색으로 ⌃</button></div>
           <div class="advanced-grid">
             <label>자료종류<select id="resource-kind"><option value="all">전체</option><option value="cases">판례</option><option value="laws">법령</option><option value="patterns">수법 사전</option></select></label>
-            <label>검색 범위<select id="search-scope" aria-label="검색 범위"><option value="2">본문</option><option value="1">제목</option></select></label>
+            <label>검색 범위<select id="search-scope" aria-label="검색 범위"><option value="3">제목 또는 본문</option><option value="1">제목</option><option value="2">본문</option></select></label>
             <label class="advanced-query-label">검색어<span id="advanced-query-slot"></span></label>
             <div class="advanced-logic-options">
               <label>모두 포함 (AND)<input id="advanced-all" type="text" placeholder="쉼표로 단어 구분" /></label><label>하나 이상 포함 (OR)<input id="advanced-any" type="text" placeholder="쉼표로 단어 구분" /></label><label>제외 (NOT)<input id="advanced-exclude" type="text" placeholder="쉼표로 단어 구분" /></label>
@@ -118,7 +118,7 @@
 <li>AND·OR·NOT은 <b>대문자</b>로 씁니다. 기호(&amp; | !)를 써도 됩니다.</li>
 <li>NOT은 OR 안에서 쓸 수 없습니다. <code>(전세 | !경매)</code>는 안 되고 <code>(전세 | 임대차) !경매</code>처럼 씁니다.</li>
 <li>연산자 없이 띄어쓰기만 쓰면 법제처 검색에 그대로 넘깁니다. 연산자나 괄호를 쓰면 검색어마다 최대 100건을 받아 이 프로그램이 조합하므로, 오래된 판례가 빠질 수 있고 다음 페이지가 없습니다. 이때는 선고 기간을 좁히세요.</li>
-<li><b>제목</b>은 사건명만, <b>본문</b>은 판결문 전체에서 찾습니다. 본문 검색은 사건명·판시사항에 검색어가 있는 판례를 위로 올립니다.</li>
+<li><b>제목</b>은 사건명·법령명에서만, <b>본문</b>은 판결문·법령 본문에서만, <b>제목 또는 본문</b>(기본)은 둘 중 어디에 있어도 찾으며 제목 일치 결과를 먼저 표시합니다. 법제처의 본문 검색은 제목만 일치하는 자료를 빠뜨리므로 기본값을 권합니다.</li>
 <li>고급검색의 <b>모두 포함 / 하나 이상 포함 / 제외</b> 칸은 쉼표로 단어를 나눕니다. 검색어와 함께 적용됩니다.</li>
 <li>기본 검색은 전체 검색입니다. 결과 제목 앞에 자료종류가 표시됩니다. 논리 검색은 판례와 수법 사전에 적용되고, 법령은 연산자를 제외한 검색어로 찾습니다.</li>
 <li>판결문에 실제로 쓰이는 명사 2~3개가 잘 걸립니다. 예: <code>계약 당시 기망</code>, <code>보증금 돌려막기</code>.</li></ul></div></dialog>

@@ -6,11 +6,11 @@
 
 | 경로 | 주요 매개변수 |
 |---|---|
-| `GET /api/cases` | `q`(여러 번 지정 가능), `scope=1\|2`(제목/본문), `from`, `to`, `caseType`, `page`, `limit`, `compact=1` |
-| `GET /api/laws` | `q`, `scope=1\|2`(법령명/본문), `lawType`, `page`, `limit`, `compact=1` |
+| `GET /api/cases` | `q`(여러 번 지정 가능), `scope=1\|2\|3`(제목만/본문/제목 또는 본문), `from`, `to`, `caseType`, `page`, `limit`, `compact=1` |
+| `GET /api/laws` | `q`, `scope=1\|2\|3`(법령명만/본문/제목 또는 본문), `lawType`, `page`, `limit`, `compact=1` |
 | `GET /api/cases/<ID>` | `view=brief`, `find`, `sections`, `offset`, `maxChars` |
 | `GET /api/laws/<ID>` | `view=compact`, `articles`, `find`, `maxChars` |
-| `GET /api/fraud/patterns` | 사기 수법 사전. `q` 논리 검색, `scope=1\|2`(이름/본문, 기본 2) |
+| `GET /api/fraud/patterns` | 사기 수법 사전. `q` 논리 검색, `scope=1\|2\|3`(이름만/본문/제목 또는 본문, 기본 2) |
 | `POST /api/fraud/evidence` | `{text, queries, limit, excerptChars}` |
 
 목록의 기본 `limit`은 100이고 허용 범위는 1~100입니다. 논리 판례 검색(AND/OR/NOT)의 검색어별 후보 조회는 최대 100건이며 다음 페이지를 제공하지 않습니다.
@@ -37,7 +37,7 @@
 
 같은 질문 시나리오(판례 검색 3회, 판례 6건, 법령 1건)로 잰 MCP 응답량은 압축 전 약 632KB, 압축 후 약 53KB입니다. `node scripts/measure-mcp.js`로 다시 잴 수 있습니다.
 
-본문 판례 검색은 사건명과 판시사항·판결요지에 검색어가 있는 결과를 본문에만 흩어진 결과보다 먼저 표시합니다. 요약 메타데이터에서 죄명 표기가 매우 많이 반복되고 검색어가 요약에 없으면 순위를 낮춥니다. 사건 종류 필터가 있으면 응답의 `totalInfo`는 API 전체 건수와 현재 페이지 필터 후 건수를 따로 제공합니다.
+`scope=3`은 제목(`scope=1`)과 본문(`scope=2`) 검색을 함께 실행하고 ID로 중복을 제거해 제목 일치 결과를 먼저 표시합니다. 응답의 `scopeCounts`는 제목 건수, 본문 건수, 합계(중복 제외)를 제공합니다. 논리 판례 검색도 검색어마다 두 범위를 조회해 같은 방식으로 합칩니다. `scope=2` 판례 검색은 사건명과 판시사항·판결요지 일치 결과를 본문에만 흩어진 결과보다 먼저 표시합니다. 사건 종류 필터가 있으면 응답의 `totalInfo`는 API 전체 건수와 현재 페이지 필터 후 건수를 따로 제공합니다.
 
 ## 사기 점검 API
 
