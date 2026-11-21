@@ -1,7 +1,7 @@
 let activeFilter='전체';
 let activeQuery='';
 let activeOptions={};
-let activeCollection='cases';
+let activeCollection='all';
 let cases=[];
 let apiConfigured=false;
 let loading=false;
@@ -14,6 +14,7 @@ let historyTotal=0;
 let historyLoadSequence=0;
 let historySearchTimer=null;
 let searchSequence=0;
+let allResults=null;
 const caseList=document.querySelector('#case-list');
 const statusText=document.querySelector('#api-status');
 const statusDot=document.querySelector('.top-status .status-dot');
@@ -123,6 +124,7 @@ function renderFilters(){
   document.querySelector('#filter-row').innerHTML=labels.map(label=>`<button class="filter-pill ${activeFilter===label?'selected':''}" data-filter="${esc(label)}" type="button">${esc(label)}</button>`).join('');
 }
 function renderCases(message=''){
+  if(activeCollection==='all'&&allResults){renderAllResults(message);return;}
   if(activeCollection==='patterns'){document.querySelector('#filter-row').hidden=true;document.querySelector('#results-title').textContent='수법 사전';return;}
   renderFilters();
   const visible=cases.filter(item=>activeFilter==='전체'||(item.type||'').includes(activeFilter));
@@ -130,10 +132,18 @@ function renderCases(message=''){
   document.querySelector('#results-count').textContent=cases.length?`${cases.length}건 표시${total!==null?` · ${typeof total==='object'?`API 전체 ${Number(total.api).toLocaleString()}건 중 필터 후 ${Number(total.filtered).toLocaleString()}건`:`전체 ${Number(total).toLocaleString()}건`}`:''}`:'';
   if(loading) caseList.innerHTML='<div class="case-empty">판례 정보를 불러오고 있습니다.</div>';
   else if(message) caseList.innerHTML=`<div class="case-empty">${esc(message)}</div>`;
-  else if(visible.length) caseList.innerHTML=visible.map(item=>activeCollection==='laws'?`<article class="case-card"><div class="case-top"><span class="case-category">${esc(item.lawType||'현행법령')}</span><span class="case-date">시행 ${esc(item.effective||'일자 정보 없음')}</span></div><h3>${esc(item.title)}</h3><p class="case-summary">${esc([item.ministry,item.abbreviation,item.revision].filter(Boolean).join(' · ')||'현행 법령')}</p><div class="case-meta"><span>공포 ${esc(item.promulgated||'정보 없음')}</span><span>번호 ${esc(item.promulgationNumber||'정보 없음')}</span><span>법제처 Open API</span><div class="case-actions"><button type="button" data-view="${esc(item.id)}" data-collection="laws">법령 본문</button></div></div></article>`:`<article class="case-card"><div class="case-top"><span class="case-category">${esc(item.type||'판례')}</span><span class="case-date">${esc(item.date||'선고일 정보 없음')}</span></div><h3>${esc(item.title)}</h3>${item.summary?`<p class="case-summary">${esc(item.summary)}</p>`:''}<div class="case-meta"><span>${esc(item.court||'법원 정보 없음')}</span><span>${esc(item.number||'사건번호 정보 없음')}</span><span>법제처 Open API</span><div class="case-actions"><button type="button" data-view="${esc(item.id)}" data-collection="cases">본문 보기</button></div></div></article>`).join('');
+  else if(visible.length) caseList.innerHTML=visible.map(item=>activeCollection==='laws'?`<article class="case-card"><div class="case-top"><span class="case-category">${esc(item.lawType||'현행법령')}</span><span class="case-date">시행 ${esc(item.effective||'일자 정보 없음')}</span></div><h3><span class="result-kind">[법령]</span> ${esc(item.title)}</h3><p class="case-summary">${esc([item.ministry,item.abbreviation,item.revision].filter(Boolean).join(' · ')||'현행 법령')}</p><div class="case-meta"><span>공포 ${esc(item.promulgated||'정보 없음')}</span><span>번호 ${esc(item.promulgationNumber||'정보 없음')}</span><span>법제처 Open API</span><div class="case-actions"><button type="button" data-view="${esc(item.id)}" data-collection="laws">법령 본문</button></div></div></article>`:`<article class="case-card"><div class="case-top"><span class="case-category">${esc(item.type||'판례')}</span><span class="case-date">${esc(item.date||'선고일 정보 없음')}</span></div><h3><span class="result-kind">[판례]</span> ${esc(item.title)}</h3>${item.summary?`<p class="case-summary">${esc(item.summary)}</p>`:''}<div class="case-meta"><span>${esc(item.court||'법원 정보 없음')}</span><span>${esc(item.number||'사건번호 정보 없음')}</span><span>법제처 Open API</span><div class="case-actions"><button type="button" data-view="${esc(item.id)}" data-collection="cases">본문 보기</button></div></div></article>`).join('');
   else caseList.innerHTML=`<div class="case-empty">${esc(message||(apiConfigured?'현재 검색 조건에 맞는 판례가 없습니다.':'API 설정에서 법제처 OC 인증값을 저장하면 최신 판례를 불러옵니다.'))}</div>`;
   const load=document.querySelector('#load-more');load.hidden=!hasMore;load.disabled=loading;load.innerHTML=loading?'불러오는 중…':'다음 100건 <span>↓</span>';
   caseList.querySelectorAll('[data-view]').forEach(button=>button.addEventListener('click',()=>openDocument(button.dataset.view,button.dataset.collection)));
+}
+function renderAllResults(){
+  const groups=[['laws','법령'],['cases','판례'],['patterns','수법 사전']];
+  const html=groups.map(([key,label])=>{const group=allResults[key]||{};const items=group.items||[];const cards=items.slice(0,5).map(item=>key==='laws'?`<article class="case-card"><div class="case-top"><span class="case-category">${esc(item.lawType||'현행법령')}</span><span class="case-date">시행 ${esc(item.effective||'정보 없음')}</span></div><h3><span class="result-kind">[법령]</span> ${esc(item.title)}</h3><p class="case-summary">${esc([item.ministry,item.abbreviation,item.revision].filter(Boolean).join(' · ')||'현행 법령')}</p><div class="case-meta"><span>번호 ${esc(item.promulgationNumber||'정보 없음')}</span><div class="case-actions"><button type="button" data-view="${esc(item.id)}" data-collection="laws">법령 본문</button></div></div></article>`:key==='cases'?`<article class="case-card"><div class="case-top"><span class="case-category">${esc(item.type||'판례')}</span><span class="case-date">${esc(item.date||'선고일 정보 없음')}</span></div><h3><span class="result-kind">[판례]</span> ${esc(item.title)}</h3>${item.summary?`<p class="case-summary">${esc(item.summary)}</p>`:''}<div class="case-meta"><span>${esc(item.court||'')}</span><span>${esc(item.number||'')}</span><div class="case-actions"><button type="button" data-view="${esc(item.id)}" data-collection="cases">본문 보기</button></div></div></article>`:`<article class="case-card"><h3><span class="result-kind">[수법 사전]</span> ${esc(item.name)}</h3><p class="case-summary">${esc(item.summary)}</p><div class="case-actions"><button type="button" data-pattern="${esc(item.id)}">상세 보기</button></div></article>`).join('');return `<section class="result-group"><div class="result-group-heading"><h3>${label} <small>${group.error?'조회 실패':`${items.length}건${group.total!=null?` · 전체 ${group.total}건`:''}`}</small></h3>${group.error?`<p class="case-empty">${esc(group.error)}</p>`:''}${items.length>5?`<button type="button" class="more-kind" data-more-kind="${key}">${label} 더 보기</button>`:''}</div>${group.note?`<p class="case-empty">${esc(group.note)}</p>`:''}${cards||(!group.error?'<div class="case-empty">검색 결과가 없습니다.</div>':'')}</section>`;}).join('');
+  document.querySelector('#results-title').textContent='전체 검색 결과';document.querySelector('#results-count').textContent='법령 · 판례 · 수법 사전';document.querySelector('#filter-row').hidden=true;caseList.innerHTML=html;document.querySelector('#load-more').hidden=true;
+  caseList.querySelectorAll('[data-view]').forEach(button=>button.addEventListener('click',()=>openDocument(button.dataset.view,button.dataset.collection)));
+  caseList.querySelectorAll('[data-pattern]').forEach(button=>button.addEventListener('click',()=>showPattern(allResults.patterns.items.find(item=>item.id===button.dataset.pattern))));
+  caseList.querySelectorAll('[data-more-kind]').forEach(button=>button.addEventListener('click',()=>{document.querySelector('#resource-kind').value=button.dataset.moreKind;document.querySelector('#resource-kind').dispatchEvent(new Event('change'));document.querySelector('#search-form').requestSubmit();}));
 }
 function collectOptions(){
   const options={};
@@ -158,9 +168,22 @@ document.querySelectorAll('.date-picker').forEach(picker=>{
 });
 async function search(query=activeQuery,options=activeOptions,requestedPage=1,append=false){
   const sequence=++searchSequence;
+  if(activeCollection==='all'){
+    searchRelatedHistory(query,options);loading=true;allResults={};renderAllResults();
+    const scope=document.querySelector('#advanced-panel').hidden?'2':document.querySelector('#search-scope').value;
+    const caseParams=new URLSearchParams();if(query)caseParams.set('q',query);caseParams.set('scope',scope);caseParams.set('page','1');caseParams.set('limit','100');
+    for(const key of ['all','any','exclude'])for(const value of options[key]||[])caseParams.append(key,value);
+    if(options.caseType)caseParams.set('caseType',options.caseType);if(options.from)caseParams.set('from',options.from);if(options.to)caseParams.set('to',options.to);
+    const logic=/\b(?:AND|OR|NOT)\b|[&|!()]|"|'/i.test(query);
+    const lawQuery=logic?query.replace(/\b(?:AND|OR|NOT)\b|[&|!()"']/gi,' ').replace(/\s+/g,' ').trim():query;
+    const lawParams=new URLSearchParams();if(lawQuery)lawParams.set('q',lawQuery);lawParams.set('scope',scope);lawParams.set('page','1');lawParams.set('limit','100');if(options.lawType)lawParams.set('lawType',options.lawType);
+    const load=async(key,url,extract,needsApi=false)=>{try{if(needsApi&&!apiConfigured)throw new Error('API 설정에서 법제처 OC 인증값을 저장해 주세요.');const response=await fetch(url);const data=await response.json();if(!response.ok)throw new Error(data.error||'검색 요청에 실패했습니다.');return {key,items:extract(data),total:data.total??data.totalInfo??null};}catch(error){return {key,items:[],error:error.message};}};
+    const results=await Promise.all([load('laws',`/api/laws?${lawParams}`,data=>data.items||[],true),load('cases',`/api/cases?${caseParams}`,data=>data.items||[],true),load('patterns',`/api/fraud/patterns?q=${encodeURIComponent(query)}&scope=${scope}`,data=>data.types||[])]);
+    if(sequence!==searchSequence)return false;allResults=Object.fromEntries(results.map(result=>[result.key,result]));if(logic&&allResults.laws)allResults.laws.note='논리 검색은 법령에 적용되지 않습니다. 연산자를 제외한 검색어로 검색했습니다.';loading=false;renderAllResults();if(logic)document.querySelector('#advanced-note').textContent='전체 검색의 논리 조건은 판례와 수법 사전에 적용됩니다. 논리 검색은 법령에 적용되지 않습니다. 사건종류와 선고 기간은 판례에만 적용됩니다.';return true;
+  }
   if(activeCollection==='patterns'){
     loading=true;renderCases();
-    try{const response=await fetch(`/api/fraud/patterns?q=${encodeURIComponent(query)}`),data=await response.json();if(!response.ok)throw new Error(data.error||'수법 사전을 검색하지 못했습니다.');if(sequence!==searchSequence)return false;loading=false;const items=data.types||[];total=items.length;cases=[];document.querySelector('#results-count').textContent=`${items.length}건`;caseList.innerHTML=items.length?items.map(item=>`<article class="case-card"><h3>${esc(item.name)}</h3><p class="case-summary">${esc(item.summary)}</p><div class="case-actions"><button type="button" data-pattern="${esc(item.id)}">상세 보기</button></div></article>`).join(''):'<div class="case-empty">검색 조건에 맞는 수법이 없습니다.</div>';caseList.querySelectorAll('[data-pattern]').forEach(button=>button.addEventListener('click',()=>showPattern(data.types.find(item=>item.id===button.dataset.pattern))));return true;}catch(error){loading=false;caseList.innerHTML=`<div class="case-empty">${esc(error.message)}</div>`;return false;}
+    try{const scope=document.querySelector('#advanced-panel').hidden?'2':document.querySelector('#search-scope').value;const response=await fetch(`/api/fraud/patterns?q=${encodeURIComponent(query)}&scope=${scope}`),data=await response.json();if(!response.ok)throw new Error(data.error||'수법 사전을 검색하지 못했습니다.');if(sequence!==searchSequence)return false;loading=false;const items=data.types||[];total=items.length;cases=[];document.querySelector('#results-count').textContent=`${items.length}건`;caseList.innerHTML=items.length?items.map(item=>`<article class="case-card"><h3><span class="result-kind">[수법 사전]</span> ${esc(item.name)}</h3><p class="case-summary">${esc(item.summary)}</p><div class="case-actions"><button type="button" data-pattern="${esc(item.id)}">상세 보기</button></div></article>`).join(''):'<div class="case-empty">검색 조건에 맞는 수법이 없습니다.</div>';caseList.querySelectorAll('[data-pattern]').forEach(button=>button.addEventListener('click',()=>showPattern(data.types.find(item=>item.id===button.dataset.pattern))));return true;}catch(error){loading=false;caseList.innerHTML=`<div class="case-empty">${esc(error.message)}</div>`;return false;}
   }
   searchRelatedHistory(query,options);
   if(!apiConfigured){renderCases('API 설정에서 법제처 OC 인증값을 저장하면 최신 판례를 불러옵니다.');return;}
@@ -182,17 +205,17 @@ async function search(query=activeQuery,options=activeOptions,requestedPage=1,ap
 }
 document.querySelector('#search-form').addEventListener('submit',event=>{
   event.preventDefault();
-  activeCollection=document.querySelector('#resource-kind').value;
-  const {options,from,to}=collectOptions();
-  if(activeCollection==='cases'&&Boolean(from)!==Boolean(to)){hasMore=false;renderCases('기간 검색은 시작일과 종료일을 모두 선택해 주세요.');return;}
-  if(activeCollection==='cases'&&((from&&!validDateInput(from))||(to&&!validDateInput(to)))){hasMore=false;renderCases('날짜를 YYYY-MM-DD 형식의 실제 날짜로 입력해 주세요. 예: 2026-11-07');return;}
-  if(activeCollection==='cases'&&from&&from>to){hasMore=false;renderCases('시작일은 종료일보다 늦을 수 없습니다.');return;}
-  const enteredQuery=activeCollection==='laws'?(document.querySelector('#law-query').value.trim()||document.querySelector('#search-query').value.trim()):document.querySelector('#search-query').value.trim();
-  if(activeCollection==='laws'&&!enteredQuery){hasMore=false;renderCases('법령명이나 본문 검색어를 입력해 주세요.');return;}
-  if(activeCollection==='cases')options.caseType=document.querySelector('#case-type').value;
-  else options.lawType=document.querySelector('#law-type').value;
+  const advancedOpen=!document.querySelector('#advanced-panel').hidden;
+  activeCollection=advancedOpen?document.querySelector('#resource-kind').value:'all';
+  const collected=collectOptions();
+  const {options,from,to}=advancedOpen?collected:{options:{},from:'',to:''};
+  if(['cases','all'].includes(activeCollection)&&Boolean(from)!==Boolean(to)){hasMore=false;renderCases('기간 검색은 시작일과 종료일을 모두 선택해 주세요.');return;}
+  if(['cases','all'].includes(activeCollection)&&((from&&!validDateInput(from))||(to&&!validDateInput(to)))){hasMore=false;renderCases('날짜를 YYYY-MM-DD 형식의 실제 날짜로 입력해 주세요. 예: 2026-11-07');return;}
+  if(['cases','all'].includes(activeCollection)&&from&&from>to){hasMore=false;renderCases('시작일은 종료일보다 늦을 수 없습니다.');return;}
+  const enteredQuery=document.querySelector('#search-query').value.trim();
+  if(['cases','all'].includes(activeCollection))options.caseType=document.querySelector('#case-type').value;
+  if(activeCollection==='laws')options.lawType=document.querySelector('#law-type').value;
   activeQuery=enteredQuery;
-  if(activeCollection==='laws')document.querySelector('#search-query').value=activeQuery;
   activeOptions=options;
   activeFilter='전체';
   document.querySelector('#patterns-detail').hidden=true;page=1;search(activeQuery,activeOptions,1,false);
@@ -201,29 +224,26 @@ document.querySelector('#resource-kind').addEventListener('change',event=>{
   activeCollection=event.currentTarget.value;
   activeFilter='전체';
   const isLaw=activeCollection==='laws',isPatterns=activeCollection==='patterns';
+  const isAll=activeCollection==='all';
   document.querySelector('#case-type-label').hidden=isLaw||isPatterns;document.querySelector('#law-type-label').hidden=!isLaw;
-  document.querySelector('#law-query-label').hidden=!isLaw;
   document.querySelector('#patterns-detail').hidden=true;
-  if(isLaw)document.querySelector('#law-query').value=document.querySelector('#search-query').value;
-  document.querySelector('#case-logic-options').hidden=isLaw;
-  document.querySelector('#search-query').placeholder=isLaw?'법령명 또는 본문 검색어':'판례명, 쟁점 또는 사건번호';
-  document.querySelector('#search-query').setAttribute('aria-label',isLaw?'법령명 또는 본문 검색어':'판례 검색어');
-  document.querySelector('#search-scope').options[0].text=isLaw?'본문':'본문';
-  document.querySelector('#search-scope').options[1].text=isLaw?'법령명':'판례 제목';
-  document.querySelector('#search-scope').value=isLaw?'1':'2';
-  document.querySelector('#advanced-note').textContent=isLaw?'법령 검색은 법령명 또는 법령 본문 검색을 지원합니다. 본문을 열면 현행 법령 원문이 data/laws/current에 저장됩니다.':'논리 조건은 검색어마다 API에서 최대 100건까지 조회해 조합합니다. 기간을 지정하면 선고일 기준으로 검색합니다.';
+  const scope=document.querySelector('#search-scope');scope.options[1].text=isLaw?'법령명':isPatterns?'이름':isAll?'제목':'사건명';scope.value='2';
+  document.querySelector('#advanced-note').textContent=isLaw?'법령 검색은 법령명 또는 법령 본문 검색을 지원합니다. 본문을 열면 현행 법령 원문이 data/laws/current에 저장됩니다.':isAll?'전체 검색에서 사건종류와 선고 기간은 판례에만 적용됩니다. 논리 검색은 판례·수법 사전에 적용되며 법령에는 적용되지 않습니다.':'논리 조건은 검색어마다 API에서 최대 100건까지 조회해 조합합니다. 기간을 지정하면 선고일 기준으로 검색합니다.';
 });
-document.querySelector('#law-query').addEventListener('input',event=>{document.querySelector('#search-query').value=event.currentTarget.value;});
-document.querySelector('#search-query').addEventListener('input',event=>{if(document.querySelector('#resource-kind').value==='laws')document.querySelector('#law-query').value=event.currentTarget.value;});
+document.querySelector('#resource-kind').dispatchEvent(new Event('change'));
 document.querySelector('#filter-row').addEventListener('click',event=>{
   const button=event.target.closest('[data-filter]');if(!button)return;
   activeFilter=button.dataset.filter;renderCases();
 });
 document.querySelector('#load-more').addEventListener('click',()=>{if(!loading&&hasMore)search(activeQuery,activeOptions,page+1,true);});
 document.querySelector('#advanced-toggle').addEventListener('click',event=>{
-  const panel=document.querySelector('#advanced-panel');const open=panel.hidden;
-  panel.hidden=!open;event.currentTarget.setAttribute('aria-expanded',String(open));
+  setAdvancedMode(document.querySelector('#advanced-panel').hidden);
 });
+function setAdvancedMode(open){const panel=document.querySelector('#advanced-panel');panel.hidden=!open;document.querySelector('#basic-search-row').hidden=open;document.querySelector('#advanced-toggle').hidden=open;document.querySelector('#advanced-toggle').setAttribute('aria-expanded',String(open));(open?document.querySelector('#advanced-query-slot'):document.querySelector('#basic-query-slot')).append(document.querySelector('#search-query'));try{localStorage.setItem('local-lawyer-advanced-search',open?'1':'0');}catch{}}
+try{setAdvancedMode(localStorage.getItem('local-lawyer-advanced-search')==='1');}catch{setAdvancedMode(false);}
+document.querySelector('#advanced-back').addEventListener('click',()=>{for(const id of ['resource-kind','search-scope','case-type','law-type','advanced-all','advanced-any','advanced-exclude','from-date','to-date'])document.querySelector(`#${id}`).value=id==='resource-kind'?'all':id==='search-scope'?'2':'';document.querySelector('#resource-kind').dispatchEvent(new Event('change'));setAdvancedMode(false);showToast('고급 조건을 해제했습니다.');});
+document.querySelector('#advanced-reset').addEventListener('click',()=>{for(const id of ['resource-kind','search-scope','case-type','law-type','advanced-all','advanced-any','advanced-exclude','from-date','to-date'])document.querySelector(`#${id}`).value=id==='resource-kind'?'all':id==='search-scope'?'2':'';document.querySelector('#resource-kind').dispatchEvent(new Event('change'));});
+document.querySelector('#advanced-submit').addEventListener('click',()=>document.querySelector('#search-form').requestSubmit());
 document.querySelector('#open-settings').addEventListener('click',()=>{document.querySelector('#settings-feedback').textContent='';settingsDialog.showModal();});
 document.querySelector('#toggle-oc').addEventListener('click',event=>{
   const field=document.querySelector('#oc-value');field.type=field.type==='password'?'text':'password';event.currentTarget.textContent=field.type==='password'?'표시':'숨기기';

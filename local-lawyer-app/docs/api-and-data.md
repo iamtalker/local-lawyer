@@ -10,7 +10,7 @@
 | `GET /api/laws` | `q`, `scope=1\|2`(법령명/본문), `lawType`, `page`, `limit`, `compact=1` |
 | `GET /api/cases/<ID>` | `view=brief`, `find`, `sections`, `offset`, `maxChars` |
 | `GET /api/laws/<ID>` | `view=compact`, `articles`, `find`, `maxChars` |
-| `GET /api/fraud/patterns` | 사기 수법 사전 |
+| `GET /api/fraud/patterns` | 사기 수법 사전. `q` 논리 검색, `scope=1\|2`(이름/본문, 기본 2) |
 | `POST /api/fraud/evidence` | `{text, queries, limit, excerptChars}` |
 
 목록의 기본 `limit`은 100이고 허용 범위는 1~100입니다. 논리 판례 검색(AND/OR/NOT)의 검색어별 후보 조회는 최대 100건이며 다음 페이지를 제공하지 않습니다.

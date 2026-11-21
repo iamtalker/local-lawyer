@@ -23,7 +23,7 @@
       <section class="intro">
         <div class="eyebrow"><span></span>LEGAL CASE SEARCH</div>
         <h1>법률 자료 검색</h1>
-        <p>법제처 국가법령정보 Open API의 판례를 최신순으로 조회합니다.</p>
+        <p>법제처 국가법령정보 Open API의 법령·판례와 수법 사전을 검색합니다.</p>
       </section>
 
       <section class="server-manager" aria-label="검색 서버 관리">
@@ -31,39 +31,35 @@
         <div class="server-toggle-actions"><button class="server-toggle start" id="start-server" type="button">서버 켜기</button><button class="server-toggle stop" id="stop-server" type="button">서버 종료</button></div>
       </section>
 
-      <section class="search-area" aria-label="판례 검색">
+      <section class="search-area" aria-label="법률 자료 검색">
         <form class="search-panel" id="search-form">
-          <label class="sr-only" for="search-query">판례 검색어</label>
-          <span class="search-icon" aria-hidden="true">⌕</span>
-          <input id="search-query" type="search" placeholder="판례명, 쟁점 또는 사건번호" autocomplete="off" aria-label="판례 검색어" />
-          <label class="sr-only" for="search-scope">검색 범위</label>
-          <select id="search-scope" aria-label="검색 범위"><option value="2">본문</option><option value="1">판례 제목</option></select>
-          <button class="search-button" type="submit">검색 <span>→</span></button>
-        </form>
-        <div class="search-tools"><button class="advanced-toggle" id="advanced-toggle" type="button" aria-expanded="false" aria-controls="advanced-panel">고급검색 <span>⌄</span></button><p>논리 검색: AND / &nbsp; OR / | &nbsp; NOT / ! &nbsp;·&nbsp; 괄호 지원</p></div><details class="syntax-help"><summary>? 검색 도움말</summary><div class="syntax-body"><table><thead><tr><th>쓰는 법</th><th>뜻</th><th>예</th></tr></thead><tbody><tr><td><code>띄어쓰기</code></td><td>단어가 모두 들어간 자료(AND)</td><td><code>전세 사기</code></td></tr><tr><td><code>AND 또는 &amp;</code></td><td>모두 포함</td><td><code>보증금 AND 기망</code></td></tr><tr><td><code>OR 또는 |</code></td><td>하나 이상 포함</td><td><code>전세사기 | 깡통전세</code></td></tr><tr><td><code>NOT 또는 !</code></td><td>이 단어가 있으면 제외</td><td><code>사기 NOT 보이스피싱</code></td></tr><tr><td><code>( )</code></td><td>조건 묶기</td><td><code>(전세 | 임대차) 보증금 !경매</code></td></tr><tr><td><code>"따옴표"</code></td><td>띄어쓰기까지 그대로 일치</td><td><code>"보증금 반환"</code></td></tr></tbody></table>
+          <div class="basic-search-row" id="basic-search-row"><span class="search-icon" aria-hidden="true">⌕</span><span id="basic-query-slot"><label class="sr-only" for="search-query">검색어</label><input id="search-query" type="search" placeholder="법령·판례·수법 검색어" autocomplete="off" aria-label="검색어" /></span><button class="search-button" type="submit">검색 <span>→</span></button></div>
+          <div class="search-tools"><button class="advanced-toggle" id="advanced-toggle" type="button" aria-expanded="false" aria-controls="advanced-panel">고급검색 <span>⌄</span></button><p>논리 검색: AND / &nbsp; OR / | &nbsp; NOT / ! &nbsp;·&nbsp; 괄호 지원</p></div><details class="syntax-help"><summary>? 검색 도움말</summary><div class="syntax-body"><table><thead><tr><th>쓰는 법</th><th>뜻</th><th>예</th></tr></thead><tbody><tr><td><code>띄어쓰기</code></td><td>단어가 모두 들어간 자료(AND)</td><td><code>전세 사기</code></td></tr><tr><td><code>AND 또는 &amp;</code></td><td>모두 포함</td><td><code>보증금 AND 기망</code></td></tr><tr><td><code>OR 또는 |</code></td><td>하나 이상 포함</td><td><code>전세사기 | 깡통전세</code></td></tr><tr><td><code>NOT 또는 !</code></td><td>이 단어가 있으면 제외</td><td><code>사기 NOT 보이스피싱</code></td></tr><tr><td><code>( )</code></td><td>조건 묶기</td><td><code>(전세 | 임대차) 보증금 !경매</code></td></tr><tr><td><code>"따옴표"</code></td><td>띄어쓰기까지 그대로 일치</td><td><code>"보증금 반환"</code></td></tr></tbody></table>
 <h4>꼭 알아 둘 점</h4><ul>
 <li>AND·OR·NOT은 <b>대문자</b>로 씁니다. 기호(&amp; | !)를 써도 됩니다.</li>
 <li>NOT은 OR 안에서 쓸 수 없습니다. <code>(전세 | !경매)</code>는 안 되고 <code>(전세 | 임대차) !경매</code>처럼 씁니다.</li>
 <li>연산자 없이 띄어쓰기만 쓰면 법제처 검색에 그대로 넘깁니다. 연산자나 괄호를 쓰면 검색어마다 최대 100건을 받아 이 프로그램이 조합하므로, 오래된 판례가 빠질 수 있고 다음 페이지가 없습니다. 이때는 선고 기간을 좁히세요.</li>
 <li><b>제목</b>은 사건명만, <b>본문</b>은 판결문 전체에서 찾습니다. 본문 검색은 사건명·판시사항에 검색어가 있는 판례를 위로 올립니다.</li>
-<li>고급검색의 <b>모두 포함 / 하나 이상 포함 / 제외</b> 칸은 쉼표로 단어를 나눕니다. 검색창 조건과 AND로 합쳐집니다.</li>
-<li>논리 검색은 판례와 수법 사전에 적용됩니다. 법령은 법령명 또는 법령 본문 단순 검색입니다.</li>
+<li>고급검색의 <b>모두 포함 / 하나 이상 포함 / 제외</b> 칸은 쉼표로 단어를 나눕니다. 검색어와 함께 적용됩니다.</li>
+<li>기본 검색은 전체 검색입니다. 결과 제목 앞에 자료종류가 표시됩니다. 논리 검색은 판례와 수법 사전에 적용되고, 법령은 연산자를 제외한 검색어로 찾습니다.</li>
 <li>판결문에 실제로 쓰이는 명사 2~3개가 잘 걸립니다. 예: <code>계약 당시 기망</code>, <code>보증금 돌려막기</code>.</li></ul></div></details>
         <div class="advanced-panel" id="advanced-panel" hidden>
+          <button class="advanced-back" id="advanced-back" type="button">기본 검색으로 ⌃</button>
           <div class="advanced-grid">
-            <label>자료종류<select id="resource-kind"><option value="cases">판례</option><option value="laws">법령</option><option value="patterns">수법 사전</option></select></label>
-            <label id="case-type-label">사건종류<select id="case-type"><option value="">전체 사건종류</option><option>민사</option><option>형사</option><option>행정</option><option>특허</option><option>가사</option><option>선거</option><option>헌법재판</option></select></label>
-            <label id="law-query-label" hidden>법령 검색어<input id="law-query" type="search" placeholder="예: 주택임대차보호법" autocomplete="off" /></label>
-            <label id="law-type-label" hidden>법령종류<select id="law-type"><option value="">전체 법령종류</option><option>법률</option><option>대통령령</option><option>총리령</option><option>부령</option><option>기타</option></select></label>
-            <div id="case-logic-options" class="advanced-logic-options">
-              <label>모두 포함 (AND)<input id="advanced-all" type="text" placeholder="쉼표로 단어 구분" /></label>
-              <label>하나 이상 포함 (OR)<input id="advanced-any" type="text" placeholder="쉼표로 단어 구분" /></label>
-              <label>제외 (NOT)<input id="advanced-exclude" type="text" placeholder="쉼표로 단어 구분" /></label>
-              <label id="decision-date-label">선고 기간<div class="date-range"><div class="date-field"><input id="from-date" type="text" inputmode="numeric" maxlength="10" placeholder="YYYY-MM-DD" aria-label="시작일 (연-월-일)" /><input class="date-picker" type="date" aria-label="시작일 달력에서 선택" title="달력에서 시작일 선택" data-date-for="from-date" /></div><span>~</span><div class="date-field"><input id="to-date" type="text" inputmode="numeric" maxlength="10" placeholder="YYYY-MM-DD" aria-label="종료일 (연-월-일)" /><input class="date-picker" type="date" aria-label="종료일 달력에서 선택" title="달력에서 종료일 선택" data-date-for="to-date" /></div></div></label>
+            <label>자료종류<select id="resource-kind"><option value="all">전체</option><option value="cases">판례</option><option value="laws">법령</option><option value="patterns">수법 사전</option></select></label>
+            <label>검색 범위<select id="search-scope" aria-label="검색 범위"><option value="2">본문</option><option value="1">제목</option></select></label>
+            <label class="advanced-query-label">검색어<span id="advanced-query-slot"></span></label>
+            <div class="advanced-logic-options">
+              <label>모두 포함 (AND)<input id="advanced-all" type="text" placeholder="쉼표로 단어 구분" /></label><label>하나 이상 포함 (OR)<input id="advanced-any" type="text" placeholder="쉼표로 단어 구분" /></label><label>제외 (NOT)<input id="advanced-exclude" type="text" placeholder="쉼표로 단어 구분" /></label>
             </div>
+            <label id="case-type-label">사건종류<select id="case-type"><option value="">전체 사건종류</option><option>민사</option><option>형사</option><option>행정</option><option>특허</option><option>가사</option><option>선거</option><option>헌법재판</option></select></label>
+            <label id="law-type-label" hidden>법령종류<select id="law-type"><option value="">전체 법령종류</option><option>법률</option><option>대통령령</option><option>총리령</option><option>부령</option><option>기타</option></select></label>
+            <label id="decision-date-label">선고 기간<div class="date-range"><div class="date-field"><input id="from-date" type="text" inputmode="numeric" maxlength="10" placeholder="YYYY-MM-DD" aria-label="시작일 (연-월-일)" /><input class="date-picker" type="date" aria-label="시작일 달력에서 선택" title="달력에서 시작일 선택" data-date-for="from-date" /></div><span>~</span><div class="date-field"><input id="to-date" type="text" inputmode="numeric" maxlength="10" placeholder="YYYY-MM-DD" aria-label="종료일 (연-월-일)" /><input class="date-picker" type="date" aria-label="종료일 달력에서 선택" title="달력에서 종료일 선택" data-date-for="to-date" /></div></div></label>
           </div>
           <div class="advanced-note" id="advanced-note">논리 조건은 검색어마다 API에서 최대 100건까지 조회해 조합합니다. 기간을 지정하면 선고일 기준으로 검색합니다.</div>
+          <div class="advanced-actions"><button type="button" id="advanced-reset">조건 초기화</button><button class="search-button" type="button" id="advanced-submit">검색 <span>→</span></button></div>
         </div>
+        </form>
       </section>
 
       <section class="results-section" aria-live="polite">

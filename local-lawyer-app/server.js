@@ -636,8 +636,9 @@ async function handleApi(req,res,url) {
     });
   }
   if(url.pathname==='/api/fraud/patterns' && req.method==='GET') {
-    const data=fraud.publicPatterns(),query=(url.searchParams.get('q')||'').trim();
-    if(query){try{const {rpn,terms}=parseExpression(query);data.types=data.types.filter(type=>{const searchable=[type.name,type.summary,...type.redFlags,...type.actions,...type.caseQueries].join(' ').toLocaleLowerCase('ko-KR');return evaluateExpression(rpn,new Set(terms.filter(term=>searchable.includes(term.toLocaleLowerCase('ko-KR')))));});}catch(error){return send(res,400,{error:error.message||'논리 검색식을 확인해 주세요.'});}}
+    const data=fraud.publicPatterns(),query=(url.searchParams.get('q')||'').trim(),scope=url.searchParams.get('scope')||'2';
+    if(!['1','2'].includes(scope))return send(res,400,{error:'검색 범위를 확인해 주세요.'});
+    if(query){try{const {rpn,terms}=parseExpression(query);data.types=data.types.filter(type=>{const searchable=(scope==='1'?[type.name]:[type.summary,...type.redFlags,...type.actions,...type.caseQueries]).join(' ').toLocaleLowerCase('ko-KR');return evaluateExpression(rpn,new Set(terms.filter(term=>searchable.includes(term.toLocaleLowerCase('ko-KR')))));});}catch(error){return send(res,400,{error:error.message||'논리 검색식을 확인해 주세요.'});}}
     return send(res,200,data);
   }
   if(url.pathname==='/api/fraud/evidence' && req.method==='POST') {
