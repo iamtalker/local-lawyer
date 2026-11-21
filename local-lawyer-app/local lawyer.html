@@ -14,7 +14,7 @@
   <div class="app-shell">
     <header class="topbar">
       <a class="brand" href="/" aria-label="로컬 변호사 판례 검색"><span class="brand-mark">L<span>.</span></span><span>로컬 변호사</span></a>
-      <nav class="main-nav" aria-label="주요 화면"><button class="nav-tab selected" type="button" data-main-view="search">판례·법령 검색</button><button class="nav-tab" type="button" data-main-view="fraud">사기 점검</button><button class="nav-tab" type="button" data-main-view="patterns">수법 사전</button><button class="nav-tab" type="button" data-main-view="history">질문·답변 기록</button></nav>
+      <nav class="main-nav" aria-label="주요 화면"><button class="nav-tab selected" type="button" data-main-view="search">검색</button><button class="nav-tab" type="button" data-main-view="history">질문·답변 기록</button></nav>
       <div class="header-actions"><div class="top-status"><span class="status-dot"></span><span id="api-status">연결 상태 확인 중</span></div><button class="settings-button" id="open-settings" type="button">API 설정</button></div>
     </header>
 
@@ -22,7 +22,7 @@
       <div id="search-view">
       <section class="intro">
         <div class="eyebrow"><span></span>LEGAL CASE SEARCH</div>
-        <h1>공개 판례 검색</h1>
+        <h1>법률 자료 검색</h1>
         <p>법제처 국가법령정보 Open API의 판례를 최신순으로 조회합니다.</p>
       </section>
 
@@ -43,7 +43,7 @@
         <div class="search-tools"><button class="advanced-toggle" id="advanced-toggle" type="button" aria-expanded="false" aria-controls="advanced-panel">고급검색 <span>⌄</span></button><p>논리 검색: AND / &nbsp; OR / | &nbsp; NOT / ! &nbsp;·&nbsp; 괄호 지원</p></div>
         <div class="advanced-panel" id="advanced-panel" hidden>
           <div class="advanced-grid">
-            <label>자료종류<select id="resource-kind"><option value="cases">판례</option><option value="laws">법령</option></select></label>
+            <label>자료종류<select id="resource-kind"><option value="cases">판례</option><option value="laws">법령</option><option value="patterns">수법 사전</option></select></label>
             <label id="case-type-label">사건종류<select id="case-type"><option value="">전체 사건종류</option><option>민사</option><option>형사</option><option>행정</option><option>특허</option><option>가사</option><option>선거</option><option>헌법재판</option></select></label>
             <label id="law-query-label" hidden>법령 검색어<input id="law-query" type="search" placeholder="예: 주택임대차보호법" autocomplete="off" /></label>
             <label id="law-type-label" hidden>법령종류<select id="law-type"><option value="">전체 법령종류</option><option>법률</option><option>대통령령</option><option>총리령</option><option>부령</option><option>기타</option></select></label>
@@ -70,21 +70,7 @@
       </section>
       </div>
 
-      <section id="fraud-view" class="fraud-view" hidden aria-label="사기 점검">
-        <div class="intro"><div class="eyebrow"><span></span>FRAUD CHECK</div><h1>사기 점검</h1><p>지금 겪는 상황을 적으면 사기 수법 사전과 대조하고 관련 판례를 찾아 줍니다.</p></div>
-        <form class="fraud-form" id="fraud-form">
-          <label class="sr-only" for="fraud-text">상황 설명</label>
-          <textarea id="fraud-text" rows="6" maxlength="4000" placeholder="누가 어떻게 연락했는지, 무엇을 요구하는지, 돈이나 개인정보를 이미 보냈는지 적어 주세요."></textarea>
-          <div class="fraud-form-row"><div class="fraud-examples" id="fraud-examples"></div><button class="primary-button fraud-submit" type="submit">점검하기</button></div>
-          <p class="fraud-note">이 점검은 수법 사전의 키워드 일치와 관련 판례 검색까지만 합니다. 문맥을 읽는 판정은 로컬 변호사 MCP를 연결한 AI(Codex, Claude Code 등)에게 같은 내용을 물으면 받을 수 있고, 그 결과는 질문·답변 기록에 사기 판정 등급과 함께 저장됩니다.</p>
-        </form>
-        <div id="fraud-result" class="fraud-result" aria-live="polite"></div>
-      </section>
-
-      <section id="patterns-view" class="patterns-view" hidden aria-label="사기 수법 사전">
-        <div class="intro"><div class="eyebrow"><span></span>FRAUD PATTERNS</div><h1>사기 수법 사전</h1><p>알려진 사기 수법의 위험 신호와 대응입니다. 공개된 수법을 정리한 초안이므로 경찰청·금융감독원 자료와 함께 확인하세요.</p></div>
-        <div id="patterns-list" class="patterns-list"><div class="case-empty">수법 사전을 불러옵니다.</div></div>
-      </section>
+      <section id="patterns-detail" class="patterns-list" hidden aria-label="수법 사전 상세"></section>
 
       <section id="history-view" class="history-view" hidden aria-label="질문과 답변 기록">
         <div class="intro"><div class="eyebrow"><span></span>RESEARCH HISTORY</div><h1>질문·답변 기록</h1><p>Codex에서 조사한 질문과 설명, 근거 법령, 판례를 확인합니다.</p></div>

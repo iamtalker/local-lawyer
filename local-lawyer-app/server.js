@@ -41,6 +41,8 @@ function findValue(data, keys) {
   for (const child of Object.values(data)) { const value = findValue(child, keys); if (value !== '') return value; }
   return '';
 }
+function parseCount(data) { const value=findValue(data,['totalCnt','총건수','totalCount']); if(value===''||value===null)return null; const count=Number(String(value).replace(/,/g,'')); return Number.isSafeInteger(count)&&count>=0?count:null; }
+function caseRelevance(row,terms) { const title=String(row.title||'').toLocaleLowerCase('ko-KR'),summary=String(row.summary||'').toLocaleLowerCase('ko-KR');let score=0;for(const term of terms){if(title.includes(term))score+=12;if(summary.includes(term))score+=8;}const crimeMentions=(summary.match(/죄명\s*[:：]|[가-힣]+죄/g)||[]).length;if(crimeMentions>=12&&score===0)score-=30;return score; }
 function findRows(data, preferred=['prec','Prec','판례','precList','PrecList','precInfo']) {
   const visit = value => {
     if (!value || typeof value !== 'object') return null;
@@ -633,7 +635,11 @@ async function handleApi(req,res,url) {
       }catch{return send(res,500,{error:'리서치 기록을 로컬에 저장하지 못했습니다.'});}
     });
   }
-  if(url.pathname==='/api/fraud/patterns' && req.method==='GET') return send(res,200,fraud.publicPatterns());
+  if(url.pathname==='/api/fraud/patterns' && req.method==='GET') {
+    const data=fraud.publicPatterns(),query=(url.searchParams.get('q')||'').trim();
+    if(query){try{const {rpn,terms}=parseExpression(query);data.types=data.types.filter(type=>{const searchable=[type.name,type.summary,...type.redFlags,...type.actions,...type.caseQueries].join(' ').toLocaleLowerCase('ko-KR');return evaluateExpression(rpn,new Set(terms.filter(term=>searchable.includes(term.toLocaleLowerCase('ko-KR')))));});}catch(error){return send(res,400,{error:error.message||'논리 검색식을 확인해 주세요.'});}}
+    return send(res,200,data);
+  }
   if(url.pathname==='/api/fraud/evidence' && req.method==='POST') {
     // 상황 설명을 수법 사전과 대조하고 관련 판례를 찾아 한 번에 돌려준다. 판정은 하지 않는다.
     let body;try { body=await readBody(req,24*1024); } catch(error) { return send(res,400,{error:error.message||'요청 형식을 확인해 주세요.'}); }
@@ -742,8 +748,8 @@ async function handleApi(req,res,url) {
         const merged=new Map(),summary=[];
         for(let index=0;index<queries.length;index++) {
           const data=await requestLawApi(oc,{query:queries[index],page,from,to,scope:Number(scope),display});
-          const rows=findRows(data).map(normalize).filter(row=>row.id&&(!caseType||row.type===caseType));
-          summary.push({q:queries[index],total:Number(findValue(data,['totalCnt','총건수','totalCount'])||0)||null,returned:rows.length});
+          const rawRows=findRows(data).map(normalize).filter(row=>row.id),rows=rawRows.filter(row=>!caseType||row.type===caseType);
+          const apiCount=parseCount(data);summary.push({q:queries[index],total:apiCount,returned:rows.length,apiReturned:rawRows.length,...(caseType?{filtered:true}:{})});
           for(const row of rows){const entry=merged.get(row.id)||{...compactCase(row),hits:[]};entry.hits.push(index+1);merged.set(row.id,entry);}
           if(index<queries.length-1) await new Promise(resolve=>setTimeout(resolve,150));
         }
@@ -764,9 +770,10 @@ async function handleApi(req,res,url) {
     }
     try {
       const data=await requestLawApi(oc,{query,page,from,to,scope:Number(scope),display});
-      const rows=findRows(data).map(normalize).filter(row=>row.id&&(!caseType||row.type===caseType));
-      const count=Number(findValue(data,['totalCnt','총건수','totalCount'])||0);
-      const list={items:compact?rows.map(compactCase):rows,total:count||null,page,pageSize:display,hasMore:count?page*display<count:rows.length===display,query};
+      const rawRows=findRows(data).map(normalize).filter(row=>row.id),rows=rawRows.filter(row=>row.id&&(!caseType||row.type===caseType));
+      const count=parseCount(data),countInfo=caseType?{api:count,filtered:rows.length}:null;
+      if(scope==='2'&&query){const terms=query.toLocaleLowerCase('ko-KR').split(/\s+/).filter(Boolean);rows.sort((a,b)=>caseRelevance(b,terms)-caseRelevance(a,terms)||String(b.date).localeCompare(String(a.date)));}
+      const list={items:compact?rows.map(compactCase):rows,total:caseType?null:count||null,...(countInfo?{totalInfo:countInfo}:{}),page,pageSize:display,hasMore:count?page*display<count:rows.length===display,query};
       return send(res,200,compact?list:{...list,source:'법제처 국가법령정보센터 Open API'});
     } catch(error) {
       const reason=error.name==='TimeoutError'?'법제처 API 응답 시간이 초과되었습니다.':'법제처 API 응답을 읽지 못했습니다. 인증값과 이용 신청 상태를 확인해 주세요.';
