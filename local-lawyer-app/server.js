@@ -5,6 +5,7 @@ const {spawn} = require('node:child_process');
 const fraud = require('./fraud');
 
 const root = __dirname;
+const version = fs.readFileSync(path.join(root,'VERSION'),'utf8').trim();
 const envPath = path.join(root, '.env');
 try {
   const envFile = fs.readFileSync(envPath, 'utf8');
@@ -674,7 +675,7 @@ async function handleApi(req,res,url) {
     } catch {}
     return send(res,200,result);
   }
-  if(url.pathname==='/api/status' && req.method==='GET') return send(res,200,{configured:Boolean(oc),source:'법제처 판례·현행법령 Open API'});
+  if(url.pathname==='/api/status' && req.method==='GET') return send(res,200,{configured:Boolean(oc),source:'법제처 판례·현행법령 Open API',version});
   if(url.pathname==='/api/settings' && req.method==='POST') {
     if(!localOrigin(req)) return send(res,403,{error:'로컬 사이트에서만 API 설정을 변경할 수 있습니다.'});
     let body; try { body=await readBody(req); } catch(error) { return send(res,400,{error:error.message||'입력 형식을 확인해 주세요.'}); }
@@ -814,6 +815,7 @@ const server=http.createServer(async(req,res)=>{
   if(url.pathname==='/') {
     return fs.readFile(path.join(root,'local lawyer.html'),(error,content)=>{
       if(error) return send(res,404,{error:'파일을 찾을 수 없습니다.'});
+      content=Buffer.from(content.toString('utf8').replaceAll('__APP_VERSION__',version),'utf8');
       send(res,200,content,mimeTypes['.html']);
     });
   }
@@ -825,6 +827,7 @@ const server=http.createServer(async(req,res)=>{
   if(!file.startsWith(root+path.sep) && file!==root) return send(res,403,{error:'접근할 수 없습니다.'});
   fs.readFile(file,(error,content)=>{
     if(error) return send(res,404,{error:'파일을 찾을 수 없습니다.'});
+    if(path.extname(file)==='.html') content=Buffer.from(content.toString('utf8').replaceAll('__APP_VERSION__',version),'utf8');
     send(res,200,content,mimeTypes[path.extname(file)]||'application/octet-stream');
   });
 });

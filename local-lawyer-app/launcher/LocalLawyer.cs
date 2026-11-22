@@ -2,6 +2,8 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Net.Sockets;
+using System.Net;
+using System.Text.RegularExpressions;
 using System.Reflection;
 using System.Threading;
 using System.Windows.Forms;
@@ -31,9 +33,16 @@ static class Program
 
         try
         {
+            string versionFile = Path.Combine(app, "VERSION");
+            string expectedVersion = File.Exists(versionFile) ? File.ReadAllText(versionFile).Trim() : "";
+            if (CanConnect() && ReadVersion() != expectedVersion)
+            {
+                StopOld();
+                Thread.Sleep(800);
+            }
             if (!CanConnect())
             {
-                ProcessStartInfo psi = new ProcessStartInfo("node.exe", "\"" + panel + "\" --no-browser");
+                ProcessStartInfo psi = new ProcessStartInfo("node.exe", "\"" + panel + "\" --no-browser --browser-managed");
                 psi.UseShellExecute = false;
                 psi.CreateNoWindow = true;
                 psi.WorkingDirectory = app;
@@ -76,5 +85,22 @@ static class Program
             }
         }
         catch { return false; }
+    }
+
+    static string ReadVersion()
+    {
+        try { using (WebClient client = new WebClient()) { client.Headers.Add("Origin", "http://localhost"); string body = client.DownloadString("http://127.0.0.1:4174/control/status"); Match match = Regex.Match(body, "\\\"version\\\"\\s*:\\s*\\\"([^\\\"]+)\\\""); return match.Success ? match.Groups[1].Value : ""; } }
+        catch { return ""; }
+    }
+
+    static void StopOld()
+    {
+        try { using (WebClient client = new WebClient()) { client.Headers.Add("Origin", "http://localhost"); client.UploadString("http://127.0.0.1:4174/control/shutdown", "POST", ""); } } catch { }
+        StopPort(4174); StopPort(4173);
+    }
+
+    static void StopPort(int port)
+    {
+        try { ProcessStartInfo info = new ProcessStartInfo("powershell.exe", "-NoProfile -Command \"Get-NetTCPConnection -LocalPort " + port + " -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }\"") { UseShellExecute = false, CreateNoWindow = true }; using (Process process = Process.Start(info)) process.WaitForExit(3000); } catch { }
     }
 }

@@ -5,6 +5,7 @@ const {spawn} = require('node:child_process');
 const {randomUUID} = require('node:crypto');
 
 const root = __dirname;
+const version = fs.readFileSync(path.join(root,'VERSION'),'utf8').trim();
 const port = Number(process.env.CONTROL_PORT || 4174);
 const appPort = Number(process.env.PORT || 4173);
 const sessions = new Map();
@@ -13,6 +14,10 @@ let appProcess = null;
 let appStartPromise = null;
 let shutdownTimer = null;
 let hasOpenedPage = false;
+const browserManaged = process.argv.includes('--browser-managed');
+const startedAt = Date.now();
+const startupGraceMs = Number(process.env.CONTROL_STARTUP_GRACE_MS || 30000);
+let stopping = false;
 
 function send(res, status, value, type='application/json; charset=utf-8') {
   res.writeHead(status, {'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
@@ -77,27 +82,44 @@ function stopControllerWhenUnused() {
   shutdownTimer=setTimeout(async()=>{
     shutdownTimer=null;
     if(sessions.size) return;
-    await stopApp();
+    if(appProcess) await stopApp();
     server.close(()=>process.exit(0));
     server.closeAllConnections?.();
     setTimeout(()=>process.exit(0),2000).unref();
-  },5000);
+  },Math.max(5000,startupGraceMs-(Date.now()-startedAt)));
   shutdownTimer.unref();
 }
+
+async function stopEverything(stopSearchServer=true) {
+  if(stopping) return;
+  stopping=true;
+  if(stopSearchServer) await stopApp();
+  server.close(()=>process.exit(0));
+  server.closeAllConnections?.();
+  setTimeout(()=>process.exit(0),2000).unref();
+}
+
+const shutdownSweep=setInterval(()=>{
+  if(!browserManaged || stopping || Date.now()-startedAt<startupGraceMs) return;
+  for(const [id,seenAt] of sessions) if(Date.now()-seenAt>5000) sessions.delete(id);
+  if(!sessions.size) stopEverything(Boolean(appProcess));
+},500);
+shutdownSweep.unref();
 
 const server=http.createServer(async(req,res)=>{
   if(!localRequest(req)) return send(res,403,{error:'이 관리 페이지는 이 컴퓨터에서만 사용할 수 있습니다.'});
   const url=new URL(req.url,`http://127.0.0.1:${port}`);
 
   if(url.pathname==='/control/status' && req.method==='GET') {
-    if(appStartPromise) { const result=await appStartPromise; return send(res,200,result); }
-    return send(res,200,{running:await appIsRunning()});
+    if(appStartPromise) { const result=await appStartPromise; return send(res,200,{...result,version}); }
+    return send(res,200,{running:await appIsRunning(),version});
   }
   if(url.pathname==='/control/start' && req.method==='POST') {
     clearTimeout(shutdownTimer); shutdownTimer=null;
     const result=await startAppOnce(); return send(res,result.running?200:503,result);
   }
   if(url.pathname==='/control/stop' && req.method==='POST') return send(res,200,await stopApp());
+  if(url.pathname==='/control/shutdown' && req.method==='POST') { send(res,200,{stopping:true}); return stopEverything(); }
   if(url.pathname==='/control/session/start' && req.method==='POST') {
     const id=randomUUID(); sessions.set(id,Date.now()); hasOpenedPage=true; clearTimeout(shutdownTimer); shutdownTimer=null;
     return send(res,200,{sessionId:id});
@@ -128,7 +150,7 @@ const server=http.createServer(async(req,res)=>{
 
   if(req.method!=='GET' && req.method!=='HEAD') return send(res,405,{error:'지원하지 않는 요청입니다.'});
   if(url.pathname==='/') {
-    return fs.readFile(path.join(root,'local lawyer.html'),(error,content)=>error?send(res,404,{error:'화면 파일을 찾을 수 없습니다.'}):send(res,200,content,mimeTypes['.html']));
+    return fs.readFile(path.join(root,'local lawyer.html'),(error,content)=>error?send(res,404,{error:'화면 파일을 찾을 수 없습니다.'}):send(res,200,Buffer.from(content.toString('utf8').replaceAll('__APP_VERSION__',version),'utf8'),mimeTypes['.html']));
   }
   let requested;
   try { requested=decodeURIComponent(url.pathname); } catch { return send(res,400,{error:'잘못된 경로입니다.'}); }

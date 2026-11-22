@@ -306,7 +306,7 @@ async function registerControllerSession(){
     const response=await fetch('/control/session/start',{method:'POST'});
     if(!response.ok)return;
     controllerSessionId=(await response.json()).sessionId;
-    controllerHeartbeat=setInterval(()=>fetch('/control/session/heartbeat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sessionId:controllerSessionId})}).catch(()=>{}),12000);
+    controllerHeartbeat=setInterval(()=>fetch('/control/session/heartbeat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sessionId:controllerSessionId})}).catch(()=>{}),1500);
   }catch{}
 }
 function paintServerState(running){
@@ -317,6 +317,7 @@ function paintServerState(running){
   dot.className=`server-state-dot ${running?'on':'off'}`;
   document.querySelector('#start-server').disabled=controlBusy||running;
   document.querySelector('#stop-server').disabled=controlBusy||!running;
+  document.querySelector('#shutdown-app').disabled=controlBusy;
 }
 async function refreshServerState(){
   try{
@@ -332,6 +333,7 @@ async function refreshServerState(){
     document.querySelector('#controller-state').textContent=localFile?'local-lawyer-app 폴더의 local-lawyer.exe를 실행하면 관리 페이지가 열립니다.':'관리 서버가 실행 중인지 확인해 주세요.';
     document.querySelector('#start-server').disabled=true;
     document.querySelector('#stop-server').disabled=true;
+    document.querySelector('#shutdown-app').disabled=true;
     return false;
   }
 }
@@ -361,6 +363,12 @@ async function setServer(action){
 }
 document.querySelector('#start-server').addEventListener('click',()=>setServer('start'));
 document.querySelector('#stop-server').addEventListener('click',()=>setServer('stop'));
+document.querySelector('#shutdown-app').addEventListener('click',async()=>{
+  if(controlBusy||!confirm('로컬 변호사를 종료할까요? 검색 서버와 관리 페이지가 모두 종료됩니다.'))return;
+  controlBusy=true;document.querySelector('#shutdown-app').disabled=true;
+  try{await fetch('/control/shutdown',{method:'POST'});}catch{}
+  document.body.innerHTML='<main><h1>로컬 변호사를 종료했습니다.</h1><p>종료했습니다. 이 탭을 닫아도 됩니다.</p></main>';
+});
 function selectMainView(view){
   document.querySelectorAll('[data-main-view]').forEach(tab=>tab.classList.toggle('selected',tab.dataset.mainView===view));
   for(const name of ['search','history','how-to'])document.querySelector(`#${name}-view`).hidden=name!==view;
